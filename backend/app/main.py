@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.router import api_router
 from app.core.config import Settings, get_settings
+from app.db.health import DatabaseProbe
 from app.db.session import create_db_engine
 
 
@@ -20,6 +21,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="Twiggy Genie API", lifespan=lifespan)
     app.state.db_engine = create_db_engine(settings)
+    app.state.database_probe = DatabaseProbe(settings)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

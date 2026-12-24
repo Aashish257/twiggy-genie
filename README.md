@@ -77,6 +77,8 @@ Open <http://localhost:5173>. The page shows `Backend: Connected` when it can re
 | `GET /api/health`    | API process only    | `200`                                        |
 | `GET /api/health/db` | Database connection | `200`, or `503` if the database is unavailable |
 
+The database check answers within 3 seconds, even if PostgreSQL accepts connections but has stopped responding. See [the design notes](docs/architecture.md#database-health-check).
+
 ## Database
 
 | Task                     | Directory       | Command                                                   |

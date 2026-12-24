@@ -4,8 +4,10 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from app.core.config import Settings
+from app.db.session import SessionDep
 from app.main import create_app
 
 PASSWORD = "p@ss/w:rd%-sentinel"
@@ -57,11 +59,23 @@ def test_database_url_escapes_and_hides_the_password() -> None:
 
 
 @pytest.mark.integration
-def test_available_database_returns_ok_and_releases_connections() -> None:
+def test_available_database_returns_ok() -> None:
+    with TestClient(create_app(Settings())) as client:
+        response = client.get("/api/health/db")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+@pytest.mark.integration
+def test_request_sessions_release_their_connections() -> None:
     app = create_app(Settings())
+
+    @app.get("/session-test")
+    def use_session(session: SessionDep) -> int:
+        return session.scalars(text("SELECT 1")).one()
+
     with TestClient(app) as client:
         for _ in range(20):  # More than the pool can hold, so a leak would fail.
-            response = client.get("/api/health/db")
-            assert response.status_code == 200
-            assert response.json() == {"status": "ok"}
+            assert client.get("/session-test").json() == 1
         assert app.state.db_engine.pool.checkedout() == 0
