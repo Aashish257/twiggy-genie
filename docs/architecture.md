@@ -1,6 +1,6 @@
 # Architecture
 
-Status: planned. No application code exists yet.
+Status: the frontend and backend are scaffolded with a health check. Everything else below is planned.
 
 ## Components
 
