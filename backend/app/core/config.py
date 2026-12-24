@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -12,7 +12,12 @@ ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 class Settings(BaseSettings):
     """Settings read from environment variables, then the repository's .env file."""
 
-    model_config = SettingsConfigDict(env_file=ROOT_ENV_FILE, extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=ROOT_ENV_FILE,
+        extra="ignore",
+        # Validation errors would otherwise print rejected values, including secrets.
+        hide_input_in_errors=True,
+    )
 
     # NoDecode lets CORS_ORIGINS be a comma-separated string instead of JSON.
     cors_origins: Annotated[list[str], NoDecode] = [
@@ -25,6 +30,11 @@ class Settings(BaseSettings):
     postgres_db: str = "twiggy_genie"
     postgres_host: str = "localhost"
     postgres_port: int = 5432
+
+    # Signs login tokens. There is deliberately no default: anyone who knows the secret
+    # can log in as any user. HS256 needs at least 32 bytes.
+    jwt_secret: Annotated[SecretStr, Field(min_length=32)]
+    jwt_expiry_minutes: Annotated[int, Field(gt=0)] = 60
 
     @property
     def database_url(self) -> URL:

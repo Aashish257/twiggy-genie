@@ -94,6 +94,8 @@ def db(session: Session) -> Session:
 @pytest.mark.parametrize(
     "statement",
     [
+        "INSERT INTO users (email) VALUES ('no-password@example.com')",
+        "INSERT INTO users (email, password_hash) VALUES ('c@example.com', '$argon2id$example')",
         *(profile("diet", f"'{diet}'") for diet in ("veg", "jain", "eggetarian", "nonveg")),
         *(profile("diet, max_spice_level", f"'veg', {level}") for level in (0, 5)),
         *(dish(spice=level) for level in range(6)),
@@ -117,6 +119,10 @@ def test_valid_rows_are_accepted(db: Session, statement: str) -> None:
     ("constraint", "statement"),
     [
         ("uq_users_email_lower", "INSERT INTO users (email) VALUES ('ALICE@example.com')"),
+        (
+            "ck_users_password_hash_is_argon2id",
+            "INSERT INTO users (email, password_hash) VALUES ('c@example.com', 'plaintext')",
+        ),
         ("ck_users_email_not_blank", "INSERT INTO users (email) VALUES (' ')"),
         ("ck_profiles_diet_valid", profile("diet", "'vegan'")),
         ("ck_profiles_allergens_valid", profile("diet, allergens", "'veg', '{peanuts}'")),

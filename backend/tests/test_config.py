@@ -1,4 +1,5 @@
 import pytest
+from pydantic import ValidationError
 
 from app.core.config import Settings
 
@@ -18,3 +19,42 @@ def test_origins_are_read_from_a_comma_separated_variable(
     monkeypatch.setenv("CORS_ORIGINS", "http://a.test, http://b.test")
 
     assert Settings(_env_file=None).cors_origins == ["http://a.test", "http://b.test"]
+
+
+def test_missing_jwt_secret_stops_startup_without_leaking_other_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("JWT_SECRET")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "database-password")
+
+    with pytest.raises(ValidationError, match="jwt_secret") as error:
+        Settings(_env_file=None)
+
+    assert "database-password" not in str(error.value)
+
+
+def test_short_jwt_secret_is_rejected_without_being_shown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("JWT_SECRET", "too-short-secret")
+
+    with pytest.raises(ValidationError, match="at least 32") as error:
+        Settings(_env_file=None)
+
+    assert "too-short-secret" not in str(error.value)
+
+
+def test_jwt_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("JWT_EXPIRY_MINUTES", raising=False)
+    settings = Settings(_env_file=None)
+
+    assert settings.jwt_expiry_minutes == 60
+    assert settings.jwt_secret.get_secret_value() not in repr(settings)
+
+
+@pytest.mark.parametrize("minutes", ["0", "-5"])
+def test_expiry_must_be_positive(monkeypatch: pytest.MonkeyPatch, minutes: str) -> None:
+    monkeypatch.setenv("JWT_EXPIRY_MINUTES", minutes)
+
+    with pytest.raises(ValidationError, match="jwt_expiry_minutes"):
+        Settings(_env_file=None)

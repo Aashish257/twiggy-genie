@@ -1,3 +1,4 @@
+import os
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -9,6 +10,10 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+
+# Set before importing app.main, which builds the app and needs a signing secret.
+# Environment variables win over .env, so tests never use the real secret.
+os.environ["JWT_SECRET"] = "test-only-secret-at-least-32-bytes"
 
 from app.core.config import Settings
 from app.db.session import create_db_engine

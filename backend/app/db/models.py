@@ -132,10 +132,16 @@ class User(Base):
         _not_blank("email"),
         # Email addresses that differ only in case belong to the same account.
         Index("uq_users_email_lower", func.lower(text("email")), unique=True),
+        # Rejects anything that is not an Argon2id hash, such as a plaintext password.
+        CheckConstraint(
+            "starts_with(password_hash, '$argon2id$')", name="password_hash_is_argon2id"
+        ),
     )
 
     id: Mapped[UuidKey]
     email: Mapped[str] = mapped_column(String(320))
+    # NULL means no password has been set, so the user cannot log in with one.
+    password_hash: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
 
