@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 1. The backend has a health endpoint and the frontend shows whether it can reach it. Ordering features are not implemented yet.
+> **Status:** Milestone 1. The backend has API and database health endpoints, and the frontend shows whether it can reach the API. Ordering features are not implemented yet.
 
 ## Objectives
 
@@ -18,7 +18,7 @@ An MCP-powered AI food ordering agent with conversational ordering, secure comme
 | ----------------- | ------------------------------- |
 | Frontend          | React, TypeScript, Vite         |
 | Backend           | FastAPI                         |
-| Database          | PostgreSQL, SQLAlchemy, Alembic |
+| Database          | PostgreSQL 16, SQLAlchemy 2, Psycopg 3, Alembic |
 | Agent tools       | Official Python MCP SDK         |
 | Local environment | Docker Compose                  |
 | Testing           | Pytest, Vitest                  |
@@ -35,12 +35,12 @@ scripts/    Development and data scripts
 
 ## Getting started
 
-You need Python 3.12 with `venv`, Node.js 22.12 or later with npm, and Docker with Docker Compose for later milestones. On Ubuntu 24.04, `sudo apt-get install python3.12-venv` adds `venv` support.
+You need Python 3.12 with `venv`, Node.js 22.12 or later with npm, and Docker with Docker Compose. On Ubuntu 24.04, `sudo apt-get install python3.12-venv` adds `venv` support.
 
 Install everything from the repository root:
 
 ```bash
-cp .env.example .env    # optional for now: the defaults work locally
+cp .env.example .env    # then set POSTGRES_PASSWORD in .env
 
 cd backend
 python3.12 -m venv .venv
@@ -54,7 +54,13 @@ The dataset is not needed to run the current application. To add it, follow [dat
 
 ## Run
 
-Start each server in its own terminal, from the repository root:
+Start PostgreSQL from the repository root and wait until it is healthy:
+
+```bash
+docker compose up -d --wait db
+```
+
+Then start each server in its own terminal, also from the repository root:
 
 ```bash
 cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000
@@ -64,24 +70,50 @@ cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000
 cd frontend && npm run dev
 ```
 
-Open <http://localhost:5173>. The page shows `Backend: Connected` when it can reach the API. The health endpoint is <http://localhost:8000/api/health>, and the API docs are at <http://localhost:8000/docs>.
+Open <http://localhost:5173>. The page shows `Backend: Connected` when it can reach the API. The API docs are at <http://localhost:8000/docs>.
+
+| Endpoint             | Checks              | Responses                                    |
+| -------------------- | ------------------- | -------------------------------------------- |
+| `GET /api/health`    | API process only    | `200`                                        |
+| `GET /api/health/db` | Database connection | `200`, or `503` if the database is unavailable |
+
+## Database
+
+| Task                     | Directory       | Command                                                   |
+| ------------------------ | --------------- | --------------------------------------------------------- |
+| Check status             | Repository root | `docker compose ps`                                       |
+| Stop, keeping data       | Repository root | `docker compose down`                                     |
+| Create a migration       | `backend/`      | `.venv/bin/alembic revision --autogenerate -m "message"`  |
+| Apply migrations         | `backend/`      | `.venv/bin/alembic upgrade head`                          |
+
+There are no migrations yet. Data is kept in the `twiggy-genie_postgres_data` Docker volume. **`docker compose down -v` permanently deletes it.**
+
+PostgreSQL applies `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` only when it first creates the volume. Changing them in `.env` later does not change the existing database.
 
 ## Test and build
 
 | Check            | Directory   | Command            |
 | ---------------- | ----------- | ------------------ |
 | Backend tests    | `backend/`  | `.venv/bin/pytest` |
+| Database tests   | `backend/`  | `.venv/bin/pytest -m integration` |
 | Frontend tests   | `frontend/` | `npm test`         |
 | Frontend lint    | `frontend/` | `npm run lint`     |
 | Production build | `frontend/` | `npm run build`    |
 
+The database tests need PostgreSQL running. The default backend tests do not.
+
 ## Configuration
 
-Both applications read the `.env` file at the repository root. Environment variables take precedence. Restart the servers after a change.
+Docker Compose and both applications read the `.env` file at the repository root. Environment variables take precedence. Restart the servers after a change.
 
 | Variable            | Used by          | Default                                       | Purpose                                                              |
 | ------------------- | ---------------- | --------------------------------------------- | -------------------------------------------------------------------- |
 | `CORS_ORIGINS`      | Backend          | Port 5173 on `localhost` and `127.0.0.1`      | Comma-separated browser origins allowed to call the API directly     |
+| `POSTGRES_USER`     | Compose, backend | `twiggy`                                      | Database user                                                        |
+| `POSTGRES_PASSWORD` | Compose, backend | None (required)                               | Database password                                                    |
+| `POSTGRES_DB`       | Compose, backend | `twiggy_genie`                                | Database name                                                        |
+| `POSTGRES_HOST`     | Backend          | `localhost`                                   | Database host                                                        |
+| `POSTGRES_PORT`     | Compose, backend | `5432`                                        | Database port on this machine                                        |
 | `BACKEND_URL`       | Vite servers     | `http://localhost:8000`                       | Where `/api` requests are proxied in development and preview         |
 | `VITE_API_BASE_URL` | Frontend bundle  | Empty (same origin)                           | Backend URL for direct calls; fixed at build time and publicly visible |
 

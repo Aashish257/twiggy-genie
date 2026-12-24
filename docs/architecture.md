@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend and backend are scaffolded with a health check. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks. There are no tables yet. Everything else below is planned.
 
 ## Components
 
@@ -9,7 +9,7 @@ Status: the frontend and backend are scaffolded with a health check. Everything 
 | Frontend   | React, TypeScript, Vite         | Conversational ordering interface                     |
 | Backend    | FastAPI                         | Commerce APIs, recommendations and safety guardrails  |
 | MCP server | Official Python MCP SDK         | Exposes ordering capabilities to the agent as tools   |
-| Database   | PostgreSQL, SQLAlchemy, Alembic | Persistence, data access and schema migrations        |
+| Database   | PostgreSQL 16, SQLAlchemy, Alembic | Persistence, data access and schema migrations        |
 | Local dev  | Docker Compose                  | Runs the services together                            |
 | Tests      | Pytest, Vitest                  | Backend and frontend tests                            |
 
