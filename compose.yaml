@@ -3,6 +3,8 @@ name: twiggy-genie
 services:
   db:
     image: postgres:16-alpine
+    # Keeps rejected rows, which can hold personal data, out of the server log.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-twiggy}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}

@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 1. The backend has API and database health endpoints, and the frontend shows whether it can reach the API. The database schema and catalog seed are in place. Ordering features are not implemented yet.
+> **Status:** Milestone 2 in progress. The API and database health checks, database schema and catalog seed are in place. Password hashing and login tokens exist in the backend, but there are no signup or login endpoints yet. Ordering features are not implemented yet.
 
 ## Objectives
 
@@ -40,7 +40,7 @@ You need Python 3.12 with `venv`, Node.js 22.12 or later with npm, and Docker wi
 Install everything from the repository root:
 
 ```bash
-cp .env.example .env    # then set POSTGRES_PASSWORD in .env
+cp .env.example .env    # then set POSTGRES_PASSWORD and JWT_SECRET in .env
 
 cd backend
 python3.12 -m venv .venv
@@ -136,6 +136,8 @@ Docker Compose and both applications read the `.env` file at the repository root
 | `POSTGRES_DB`       | Compose, backend | `twiggy_genie`                                | Database name                                                        |
 | `POSTGRES_HOST`     | Backend          | `localhost`                                   | Database host                                                        |
 | `POSTGRES_PORT`     | Compose, backend | `5432`                                        | Database port on this machine                                        |
+| `JWT_SECRET`        | Backend          | None (required)                               | Signs login tokens; at least 32 characters. Changing it logs everyone out |
+| `JWT_EXPIRY_MINUTES` | Backend         | `60`                                          | How long a login token is valid                                      |
 | `BACKEND_URL`       | Vite servers     | `http://localhost:8000`                       | Where `/api` requests are proxied in development and preview         |
 | `VITE_API_BASE_URL` | Frontend bundle  | Empty (same origin)                           | Backend URL for direct calls; fixed at build time and publicly visible |
 

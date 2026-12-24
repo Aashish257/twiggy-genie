@@ -51,6 +51,14 @@ The application must still enforce the following when ordering is built:
 
 Restaurant descriptions are stored exactly as supplied, including the known prompt injections. They are untrusted data and must never be used as instructions.
 
+## Authentication
+
+The building blocks exist, but no endpoint uses them yet.
+
+- **Passwords** are stored only as Argon2id hashes. The database rejects any other value. A `NULL` hash means that no password has been set.
+- **Tokens** are JWTs signed with HS256. They contain only the user ID, issue time and expiry, and last 60 minutes by default. They cannot be revoked early, so each request must check that the user still exists.
+- **Logs:** rejected row values are removed from database errors and from the PostgreSQL log, and SQLAlchemy never logs the rows it reads.
+
 ## Database health check
 
 `GET /api/health/db` returns `200` when PostgreSQL accepts a new session and `503` otherwise. It answers within 3 seconds. `GET /api/health` never uses the database.
