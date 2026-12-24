@@ -1,8 +1,20 @@
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.core.config import Settings
+from app.db.session import create_db_engine
 from app.main import create_app
+
+MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
 
 ALLOWED_ORIGIN = "http://frontend.test"
 
@@ -12,3 +24,47 @@ def client() -> TestClient:
     # _env_file=None keeps a developer's local .env from affecting tests.
     settings = Settings(_env_file=None, cors_origins=[ALLOWED_ORIGIN])
     return TestClient(create_app(settings))
+
+
+@contextmanager
+def temporary_database() -> Iterator[Settings]:
+    """Create an empty database on the configured server and drop it afterwards.
+
+    Tests that write data use this, so they never touch the configured database.
+    """
+    configured = Settings()
+    name = f"twiggy_test_{uuid.uuid4().hex}"
+    server = create_db_engine(configured).execution_options(isolation_level="AUTOCOMMIT")
+    with server.connect() as connection:
+        connection.execute(text(f"CREATE DATABASE {name}"))
+        try:
+            yield configured.model_copy(update={"postgres_db": name})
+        finally:
+            connection.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
+    server.dispose()
+
+
+def alembic_config(settings: Settings) -> Config:
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    config.set_main_option("path_separator", "os")
+    config.attributes["settings"] = settings
+    return config
+
+
+@pytest.fixture(scope="session")
+def migrated_settings() -> Iterator[Settings]:
+    with temporary_database() as settings:
+        command.upgrade(alembic_config(settings), "head")
+        yield settings
+
+
+@pytest.fixture
+def session(migrated_settings: Settings) -> Iterator[Session]:
+    """A session whose work, including commits, is rolled back after the test."""
+    engine = create_db_engine(migrated_settings)
+    with engine.connect() as connection, connection.begin() as transaction:
+        with Session(connection, join_transaction_mode="create_savepoint") as session:
+            yield session
+        transaction.rollback()
+    engine.dispose()

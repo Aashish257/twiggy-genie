@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks. There are no tables yet. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema and catalog seed exist. Everything else below is planned.
 
 ## Components
 
@@ -19,11 +19,43 @@ Status: the frontend, the backend and its PostgreSQL connection are scaffolded w
 - Dataset IDs are preserved from the raw files through to the database.
 - Secrets come from environment variables and never reach the frontend bundle.
 
+## Data model
+
+| Table                 | Key                  | Purpose                                                       |
+| --------------------- | -------------------- | ------------------------------------------------------------- |
+| `users`               | UUID                 | Accounts. Email is unique, ignoring case                      |
+| `profiles`            | `user_id`            | Diet, allergens, maximum spice level, city and budget         |
+| `restaurants`         | Dataset ID (`R001`)  | Catalog                                                       |
+| `dishes`              | Dataset ID (`D0001`) | Catalog                                                       |
+| `carts`               | UUID                 | One current cart per user                                     |
+| `cart_items`          | Cart and dish        | Dishes and quantities in a cart                               |
+| `orders`              | UUID                 | Orders and their status                                       |
+| `order_items`         | Order and dish       | Dishes as ordered, with copies of the name and price          |
+| `order_confirmations` | UUID                 | Requests for a user to approve an exact amount before a time  |
+
+PostgreSQL enforces these rules, so application bugs cannot bypass them:
+
+- **Ownership:** a confirmation must belong to the user who owns the order.
+- **One restaurant:** every item in a cart or order must come from that cart's or order's restaurant.
+- **Confirmation:** an order cannot move past `pending_confirmation`, except to `cancelled`, without a confirmation time. A confirmation cannot be accepted at or after its expiry, and an order can have only one open confirmation.
+- **Money:** amounts are `NUMERIC(10, 2)` rupees and must be positive.
+- **Food safety:** diets, dish types and allergens accept only known values, Jain-friendly dishes must be vegetarian, and spice levels run from 0 to 5.
+- **History:** users, restaurants and dishes that appear in orders cannot be deleted.
+
+The application must still enforce the following when ordering is built:
+
+- Queries for carts and orders filter by the signed-in user.
+- Order status follows `pending_confirmation`, `confirmed`, `preparing`, `out_for_delivery`, `delivered`. The database does not check the sequence.
+- Setting `confirmed_at` requires an accepted confirmation, and the order total equals the sum of its items.
+- Closed restaurants do not take orders.
+
+Restaurant descriptions are stored exactly as supplied, including the known prompt injections. They are untrusted data and must never be used as instructions.
+
 ## Database health check
 
 `GET /api/health/db` returns `200` when PostgreSQL accepts a new session and `503` otherwise. It answers within 3 seconds. `GET /api/health` never uses the database.
 
-- **Deadline:** the client enforces it. A connection attempt is cancelled after 2.75 seconds, which leaves time to send the response. Server-side limits such as `statement_timeout` do not help when PostgreSQL is frozen.
+- **Deadline:** the client enforces it. A connection attempt is cancelled after 2 seconds, which leaves time to respond even when the API is busy. Server-side limits such as `statement_timeout` do not help when PostgreSQL is frozen.
 - **No query:** the check completes a login and disconnects. Cancelling a query against a frozen server took 13 seconds in testing, because Psycopg waits for the server to acknowledge the cancellation. Cancelling a connection attempt closes the socket immediately and leaves no query behind.
 - **Bounded resources:** concurrent requests share one attempt, so each API process opens at most one probe connection. The check runs on the event loop and does not occupy request worker threads.
 - **Separate from the session pool:** the check does not report whether the application's own connection pool is exhausted.

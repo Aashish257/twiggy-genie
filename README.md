@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 1. The backend has API and database health endpoints, and the frontend shows whether it can reach the API. Ordering features are not implemented yet.
+> **Status:** Milestone 1. The backend has API and database health endpoints, and the frontend shows whether it can reach the API. The database schema and catalog seed are in place. Ordering features are not implemented yet.
 
 ## Objectives
 
@@ -44,13 +44,20 @@ cp .env.example .env    # then set POSTGRES_PASSWORD in .env
 
 cd backend
 python3.12 -m venv .venv
-.venv/bin/pip install -e '.[dev]'
+.venv/bin/pip install --require-hashes -r requirements.lock
+.venv/bin/pip install --no-deps -e .
 
 cd ../frontend
 npm ci
 ```
 
-The dataset is not needed to run the current application. To add it, follow [data/README.md](data/README.md).
+Both installs use exact, checksummed versions from `backend/requirements.lock` and `frontend/package-lock.json`. After changing dependencies in `backend/pyproject.toml`, regenerate the backend lock with [pip-tools](https://pip-tools.readthedocs.io/) on Python 3.12, from `backend/`:
+
+```bash
+pip-compile --extra=dev --generate-hashes --strip-extras --output-file=requirements.lock pyproject.toml
+```
+
+The dataset is needed only to seed the database. To add it, follow [data/README.md](data/README.md).
 
 ## Run
 
@@ -58,6 +65,14 @@ Start PostgreSQL from the repository root and wait until it is healthy:
 
 ```bash
 docker compose up -d --wait db
+```
+
+Create the tables, then load the 120 restaurants and 3,000 dishes:
+
+```bash
+cd backend
+.venv/bin/alembic upgrade head
+.venv/bin/python -m app.db.seed
 ```
 
 Then start each server in its own terminal, also from the repository root:
@@ -87,8 +102,13 @@ The database check answers within 3 seconds, even if PostgreSQL accepts connecti
 | Stop, keeping data       | Repository root | `docker compose down`                                     |
 | Create a migration       | `backend/`      | `.venv/bin/alembic revision --autogenerate -m "message"`  |
 | Apply migrations         | `backend/`      | `.venv/bin/alembic upgrade head`                          |
+| Load or refresh the catalog | `backend/`   | `.venv/bin/python -m app.db.seed`                         |
 
-There are no migrations yet. Data is kept in the `twiggy-genie_postgres_data` Docker volume. **`docker compose down -v` permanently deletes it.**
+The seed command is safe to repeat. It validates the whole dataset first, then inserts new rows and updates rows that differ from the dataset, all in one transaction. It never deletes rows or touches user data, but it does overwrite manual edits to dataset restaurants and dishes.
+
+**`alembic downgrade` drops tables and the data in them.** Use it only on a disposable database.
+
+Data is kept in the `twiggy-genie_postgres_data` Docker volume. **`docker compose down -v` permanently deletes it.**
 
 PostgreSQL applies `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` only when it first creates the volume. Changing them in `.env` later does not change the existing database.
 
@@ -100,9 +120,9 @@ PostgreSQL applies `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` only w
 | Database tests   | `backend/`  | `.venv/bin/pytest -m integration` |
 | Frontend tests   | `frontend/` | `npm test`         |
 | Frontend lint    | `frontend/` | `npm run lint`     |
-| Production build | `frontend/` | `npm run build`    |
+| Type check and production build | `frontend/` | `npm run build`    |
 
-The database tests need PostgreSQL running. The default backend tests do not.
+The database tests need PostgreSQL running. Tests that write data create a temporary database and drop it afterwards, so the configured database is not modified. The default backend tests do not.
 
 ## Configuration
 
@@ -119,4 +139,4 @@ Docker Compose and both applications read the `.env` file at the repository root
 | `BACKEND_URL`       | Vite servers     | `http://localhost:8000`                       | Where `/api` requests are proxied in development and preview         |
 | `VITE_API_BASE_URL` | Frontend bundle  | Empty (same origin)                           | Backend URL for direct calls; fixed at build time and publicly visible |
 
-See [docs/architecture.md](docs/architecture.md) for the planned design.
+See [docs/architecture.md](docs/architecture.md) for the planned design. [docs/foundation-audit.md](docs/foundation-audit.md) lists known limitations and the requirements for Milestone 2.

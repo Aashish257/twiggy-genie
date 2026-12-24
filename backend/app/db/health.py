@@ -7,8 +7,9 @@ from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
 
-# The endpoint must answer within 3 seconds. The margin covers handling the response.
-PROBE_TIMEOUT_SECONDS = 2.75
+# The endpoint must answer within 3 seconds. The margin covers a busy event loop: under
+# full CPU load, 100 concurrent requests took 0.3 seconds longer than the probe itself.
+PROBE_TIMEOUT_SECONDS = 2.0
 
 
 class DatabaseProbe:
