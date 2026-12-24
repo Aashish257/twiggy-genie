@@ -8,7 +8,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import delete, text
 from sqlalchemy.orm import Session
 
 # Set before importing app.main, which builds the app and needs a signing secret.
@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 os.environ["JWT_SECRET"] = "test-only-secret-at-least-32-bytes"
 
 from app.core.config import Settings
+from app.db.models import User
 from app.db.session import create_db_engine
 from app.main import create_app
 
@@ -73,3 +74,14 @@ def session(migrated_settings: Settings) -> Iterator[Session]:
             yield session
         transaction.rollback()
     engine.dispose()
+
+
+@pytest.fixture
+def api(migrated_settings: Settings) -> Iterator[TestClient]:
+    """A client for the whole API, using a temporary database. Users are deleted afterwards."""
+    app = create_app(migrated_settings)
+    with TestClient(app) as client:
+        yield client
+        with Session(app.state.db_engine) as session:
+            session.execute(delete(User))
+            session.commit()

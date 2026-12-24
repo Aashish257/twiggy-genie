@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 2 in progress. The API and database health checks, database schema and catalog seed are in place. Password hashing and login tokens exist in the backend, but there are no signup or login endpoints yet. Ordering features are not implemented yet.
+> **Status:** Milestone 2 in progress. The API and database health checks, database schema, catalog seed, signup and login are in place. Ordering features are not implemented yet.
 
 ## Objectives
 
@@ -78,7 +78,7 @@ cd backend
 Then start each server in its own terminal, also from the repository root:
 
 ```bash
-cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000
+cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000 --no-proxy-headers
 ```
 
 ```bash
@@ -87,10 +87,16 @@ cd frontend && npm run dev
 
 Open <http://localhost:5173>. The page shows `Backend: Connected` when it can reach the API. The API docs are at <http://localhost:8000/docs>.
 
-| Endpoint             | Checks              | Responses                                    |
-| -------------------- | ------------------- | -------------------------------------------- |
-| `GET /api/health`    | API process only    | `200`                                        |
-| `GET /api/health/db` | Database connection | `200`, or `503` if the database is unavailable |
+| Endpoint                | Purpose                       | Responses                                                   |
+| ----------------------- | ----------------------------- | ----------------------------------------------------------- |
+| `GET /api/health`       | Check the API process only    | `200`                                                       |
+| `GET /api/health/db`    | Check the database connection | `200`, or `503` if the database is unavailable              |
+| `POST /api/auth/signup` | Create an account             | `201` with a token, `409` if the email is taken             |
+| `POST /api/auth/login`  | Log in                        | `200` with a token, `401` if the email or password is wrong |
+
+Signup and login take a JSON `email` and `password`. They can also return `422` for invalid input, `429` after too many attempts, or `503` when the server is busy. Send the token to protected endpoints as `Authorization: Bearer <token>`.
+
+`--no-proxy-headers` stops clients from faking their address to avoid the attempt limits. Behind a production proxy, use `--forwarded-allow-ips` with the proxy's address instead, and make sure the proxy overwrites `X-Forwarded-For`.
 
 The database check answers within 3 seconds, even if PostgreSQL accepts connections but has stopped responding. See [the design notes](docs/architecture.md#database-health-check).
 

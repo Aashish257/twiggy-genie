@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema and catalog seed exist. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup and login exist. Everything else below is planned.
 
 ## Components
 
@@ -53,11 +53,16 @@ Restaurant descriptions are stored exactly as supplied, including the known prom
 
 ## Authentication
 
-The building blocks exist, but no endpoint uses them yet.
+Endpoints require a signed-in user by declaring a `CurrentUser` parameter. It checks the token and looks the user up on every request.
 
 - **Passwords** are stored only as Argon2id hashes. The database rejects any other value. A `NULL` hash means that no password has been set.
 - **Tokens** are JWTs signed with HS256. They contain only the user ID, issue time and expiry, and last 60 minutes by default. They cannot be revoked early, so each request must check that the user still exists.
 - **Logs:** rejected row values are removed from database errors and from the PostgreSQL log, and SQLAlchemy never logs the rows it reads.
+- **Signup** relies on the unique index on `lower(email)` to settle simultaneous requests. It returns `409` for a registered email, which does reveal that the account exists.
+- **Login** gives the same answer, after the same amount of work, for a wrong password, an unknown email and an account without a password.
+- **Attempt limits per 15 minutes:** 5 failed logins per address and email, 20 per address and 50 per email, plus 10 signups per address. Counts are in memory, so they reset on restart and are not shared between server processes.
+- **Hashing** runs 2 at a time in each process, with 8 waiting. Further requests get `503`.
+- **Validation errors** never repeat the submitted values.
 
 ## Database health check
 

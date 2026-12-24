@@ -40,7 +40,7 @@ Audited on 2026-12-24 in a fresh copy of the project, set up by following the RE
 
 The database cannot enforce these rules on its own. The application must:
 
-1. **Authenticate users.** Password hashing and tokens exist, but signup, login and the signed-in user check do not. Take the user ID from the session, never from request data or the model.
+1. **Authenticate users.** Done: signup, login and the `CurrentUser` dependency. Take the user ID from the session, never from request data or the model.
 2. **Limit every cart and order query to the signed-in user.**
 3. **Confirm orders in one transaction:** lock the order, check that the confirmation is pending, unexpired and for the order's current total, then update both rows. Use the database clock for all confirmation times.
 4. **Calculate totals on the server** from database prices, using `Decimal`. The database does not check that the total equals the sum of the items.

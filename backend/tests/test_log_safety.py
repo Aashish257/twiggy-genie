@@ -15,7 +15,7 @@ from app.core.tokens import InvalidTokenError, create_access_token, read_access_
 from app.db.models import User
 from app.db.session import create_db_engine
 
-EMAIL = "private@example.test"
+EMAIL = "private@example.com"
 
 
 def test_password_and_token_functions_log_nothing(caplog: pytest.LogCaptureFixture) -> None:
@@ -75,3 +75,26 @@ def test_sql_logging_hides_values(
     assert "INSERT INTO users" in caplog.text
     assert EMAIL not in caplog.text
     assert password_hash not in caplog.text
+
+
+@pytest.mark.integration
+def test_signup_and_login_log_nothing_sensitive(
+    request: pytest.FixtureRequest, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Set before the app and its database engine are created, so that everything is logged.
+    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="sqlalchemy.engine")
+    api = request.getfixturevalue("api")
+    body = {"email": EMAIL, "password": "correct-password"}
+
+    signup = api.post("/api/auth/signup", json=body)
+    duplicate = api.post("/api/auth/signup", json=body)
+    login = api.post("/api/auth/login", json=body)
+    failed = api.post("/api/auth/login", json=body | {"password": "wrong-password"})
+
+    statuses = [response.status_code for response in (signup, duplicate, login, failed)]
+    assert statuses == [201, 409, 200, 401]
+    assert "INSERT INTO users" in caplog.text
+    tokens = [signup.json()["access_token"], login.json()["access_token"]]
+    for secret in [EMAIL, "correct-password", "wrong-password", "$argon2id$", *tokens]:
+        assert secret not in caplog.text
