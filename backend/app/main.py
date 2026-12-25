@@ -6,18 +6,20 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.errors import (
+    cart_error_response,
     hashing_busy_response,
     profile_incomplete_response,
     rate_limited_response,
     validation_error_response,
 )
 from app.api.router import api_router
-from app.catalog import ProfileIncompleteError
+from app.cart import CartError
 from app.core.config import Settings, get_settings
 from app.core.passwords import HashingBusyError
 from app.core.rate_limit import RateLimitedError, RateLimiter
 from app.db.health import DatabaseProbe
 from app.db.session import create_db_engine
+from app.safety import ProfileIncompleteError
 
 
 @asynccontextmanager
@@ -43,6 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(RequestValidationError, validation_error_response)
     app.add_exception_handler(HashingBusyError, hashing_busy_response)
     app.add_exception_handler(RateLimitedError, rate_limited_response)
+    app.add_exception_handler(CartError, cart_error_response)
     app.add_exception_handler(ProfileIncompleteError, profile_incomplete_response)
     app.include_router(api_router)
     return app

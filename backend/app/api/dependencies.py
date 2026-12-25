@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from ipaddress import IPv6Address, ip_address, ip_network
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 
@@ -41,6 +41,11 @@ def _get_client_ip(request: Request) -> str:
 SettingsDep = Annotated[Settings, Depends(_get_app_settings)]
 RateLimiterDep = Annotated[RateLimiter, Depends(_get_rate_limiter)]
 ClientIp = Annotated[str, Depends(_get_client_ip)]
+
+
+def forbid_caching(response: Response) -> None:
+    """Keep personal data, such as addresses and allergies, out of browser and proxy caches."""
+    response.headers["Cache-Control"] = "no-store"
 
 
 @dataclass(frozen=True)

@@ -2,7 +2,7 @@ import uuid
 from decimal import Decimal
 from typing import Annotated, Self
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -15,18 +15,13 @@ from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import CurrentUser
+from app.api.dependencies import CurrentUser, forbid_caching
 from app.api.fields import AllergenList, Budget, CityName
 from app.db.models import Allergen, Diet, Profile
 from app.db.session import SessionDep
 
 
-def _forbid_caching(response: Response) -> None:
-    # Profiles contain home addresses and health information.
-    response.headers["Cache-Control"] = "no-store"
-
-
-router = APIRouter(prefix="/profile", tags=["profile"], dependencies=[Depends(_forbid_caching)])
+router = APIRouter(prefix="/profile", tags=["profile"], dependencies=[Depends(forbid_caching)])
 
 # What ordering will need. Budget is optional.
 _REQUIRED_TO_ORDER = (

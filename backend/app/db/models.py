@@ -255,6 +255,9 @@ class Cart(Base):
         ForeignKey("users.id", ondelete="CASCADE"), unique=True
     )
     restaurant_id: Mapped[str | None] = mapped_column(ForeignKey("restaurants.id"))
+    # Goes up by one whenever the items change, and never goes back, not even when the cart
+    # is cleared. A confirmation for an older version is therefore out of date.
+    version: Mapped[int] = mapped_column(default=0, server_default=text("0"))
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
 

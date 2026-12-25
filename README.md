@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 3 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, and restaurant and menu search are in place. Ordering features are not implemented yet.
+> **Status:** Milestone 3 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, and carts are in place. Placing orders is not implemented yet.
 
 ## Objectives
 
@@ -98,6 +98,11 @@ Open <http://localhost:5173>. The page shows `Backend: Connected` when it can re
 | `POST /api/eval/token`  | Create an evaluation user     | `200` with a token, `422` for invalid input                 |
 | `GET /api/restaurants`  | Find open restaurants with dishes you can eat | `200`, or `409` if the profile is incomplete |
 | `GET /api/restaurants/{id}/menu` | List the dishes you can eat | `200`, or `404` if the restaurant does not exist     |
+| `GET /api/cart`         | View your cart                | `200`, also when it is empty                                |
+| `POST /api/cart/items`  | Add a dish: `{"dish_id": "D0001", "quantity": 2}` | `200` with the cart, `404` or `409` |
+| `PATCH /api/cart/items/{dish_id}` | Set a quantity: `{"quantity": 3}` | `200` with the cart, `404` or `409`   |
+| `DELETE /api/cart/items/{dish_id}` | Remove a dish      | `200` with the cart, `404` if it is not there               |
+| `DELETE /api/cart`      | Clear the cart                | `200` with the empty cart                                   |
 
 Signup and login take a JSON `email` and `password`. They can also return `422` for invalid input, `429` after too many attempts, or `503` when the server is busy. Send the token to protected endpoints, such as the profile, as `Authorization: Bearer <token>`. They return `401` without a valid one.
 
@@ -157,6 +162,17 @@ Results always respect the diet and allergens in the user's profile. Filters can
 | `limit`, `offset`        | Page size from 1 to 50 (default 25) and the number of results to skip           |
 
 A restaurant is listed only if one of its dishes passes every filter by itself. Unknown parameters return `422`.
+
+### Using the cart
+
+Every cart request returns the whole cart at current prices, so there is no need to read it again after a change.
+
+- **One restaurant:** clear the cart before choosing dishes from another one.
+- **Quantity:** 1 to 20 of each dish. Adding a dish again increases its quantity.
+- **Budget:** a change that raises the total above the profile's budget is refused. A smaller cart is always accepted.
+- **Problems:** `problems` lists what must be fixed before ordering, for example after a new allergy was added to the profile. Nothing is removed automatically. Removing dishes and clearing the cart always work.
+
+A refused change returns a readable `detail` and a fixed `code`: `dish_not_found`, `not_in_cart`, `dish_not_allowed`, `restaurant_closed`, `different_restaurant`, `quantity_limit` or `over_budget`. An incomplete profile returns `409` with only a `detail`.
 
 ## Database
 

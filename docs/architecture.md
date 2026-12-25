@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, and restaurant and menu search exist. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, and carts exist. Everything else below is planned.
 
 ## Components
 
@@ -27,7 +27,7 @@ Status: the frontend, the backend and its PostgreSQL connection are scaffolded w
 | `profiles`            | `user_id`            | Diet, allergens, spice limit, delivery location and budget    |
 | `restaurants`         | Dataset ID (`R001`)  | Catalog                                                       |
 | `dishes`              | Dataset ID (`D0001`) | Catalog                                                       |
-| `carts`               | UUID                 | One current cart per user                                     |
+| `carts`               | UUID                 | One current cart per user, with a version                     |
 | `cart_items`          | Cart and dish        | Dishes and quantities in a cart                               |
 | `orders`              | UUID                 | Orders and their status                                       |
 | `order_items`         | Order and dish       | Dishes as ordered, with copies of the name and price          |
@@ -85,7 +85,7 @@ Endpoints require a signed-in user by declaring a `CurrentUser` parameter. It ch
 
 ## Restaurant and menu search
 
-The rules are in `app/catalog.py`, not in the HTTP routes, so that the MCP tools can use the same functions.
+The rules are in `app/catalog.py`, not in the HTTP routes, so that the MCP tools can use the same functions. What a user can safely eat is decided in `app/safety.py`, which carts use too.
 
 - **Safety first:** the diet and allergens stored in the profile are read on every search and combined with the requested ones. A dish must suit every diet and contain none of the allergens. Responses list the restrictions that were applied.
 - **Diets:** `veg` allows vegetarian dishes, `jain` only those marked Jain-friendly, `eggetarian` vegetarian and egg dishes, and `nonveg` everything.
@@ -101,6 +101,16 @@ The rules are in `app/catalog.py`, not in the HTTP routes, so that the MCP tools
 `distance_km` is the straight line (haversine) from the restaurant to the profile's coordinates. The rest is assumed: roads are 1.3 times longer than the straight line, and a scooter averages 20 km/h in the city. Traffic, weather, time of day and the wait for a courier are ignored. The constants are in `app/delivery.py`.
 
 The ETA is `null`, meaning unknown, when the profile has no city or coordinates, when the restaurant is in another city, or when the distance is over 30 km. The last two also cover a city that does not match its coordinates.
+
+## Cart
+
+`app/cart.py` holds the rules, and the HTTP routes only translate requests and commit. Code that calls it must commit too, which lets placing an order and clearing the cart share one transaction.
+
+- **Checks on every addition and update:** the dish exists, suits the stored diet and allergens, its restaurant is open and is the cart's restaurant, the quantity is at most 20, and the total stays within the budget.
+- **Transactions:** each change locks the user's cart row, reads the current state, checks everything and only then writes. Changes to one cart wait for each other, and carts of different users do not.
+- **Prices are not stored in the cart.** Totals use current prices and exact decimals. An order must copy the prices when it is placed.
+- **Version:** `carts.version` goes up whenever the items change and never goes back, not even when the cart is cleared. A confirmation should record the version and the total, and be refused if either has changed. The version alone does not cover price, profile or opening changes.
+- **Later changes:** if the profile, a price or a restaurant changes, the cart reports `problems` and keeps its items. Placing an order must refuse a cart with problems, and must also check that the delivery location is complete and within range.
 
 ## Evaluation users
 

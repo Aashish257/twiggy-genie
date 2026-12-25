@@ -3,9 +3,10 @@
 from fastapi import Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from app.catalog import ProfileIncompleteError
+from app.cart import CartError, Code
 from app.core.passwords import HashingBusyError
 from app.core.rate_limit import RateLimitedError
+from app.safety import ProfileIncompleteError
 
 async def validation_error_response(
     request: Request, error: RequestValidationError
@@ -39,4 +40,12 @@ async def profile_incomplete_response(
     return JSONResponse(
         {"detail": f"Complete your profile first. Missing: {', '.join(error.missing)}"},
         status.HTTP_409_CONFLICT,
+    )
+
+
+async def cart_error_response(request: Request, error: CartError) -> JSONResponse:
+    is_missing = error.code in (Code.DISH_NOT_FOUND, Code.NOT_IN_CART)
+    return JSONResponse(
+        {"detail": error.message, "code": error.code},
+        status.HTTP_404_NOT_FOUND if is_missing else status.HTTP_409_CONFLICT,
     )

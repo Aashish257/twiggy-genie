@@ -16,9 +16,10 @@ from sqlalchemy.orm import Session
 os.environ["JWT_SECRET"] = "test-only-secret-at-least-32-bytes"
 
 from app.core.config import Settings
-from app.db.models import User
+from app.db.models import Cart, Dish, Restaurant, User
 from app.db.session import create_db_engine
 from app.main import create_app
+from tests.support import catalog
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
 
@@ -85,3 +86,19 @@ def api(migrated_settings: Settings) -> Iterator[TestClient]:
         with Session(app.state.db_engine) as session:
             session.execute(delete(User))
             session.commit()
+
+
+@pytest.fixture
+def saved_catalog(api: TestClient) -> Iterator[None]:
+    """Save the catalog in tests/support.py, and delete it afterwards."""
+    with Session(api.app.state.db_engine) as session:
+        items = catalog()
+        session.add_all(item for item in items if isinstance(item, Restaurant))
+        session.flush()
+        session.add_all(item for item in items if isinstance(item, Dish))
+        session.commit()
+    yield
+    with Session(api.app.state.db_engine) as session:
+        for model in (Cart, Dish, Restaurant):
+            session.execute(delete(model))
+        session.commit()

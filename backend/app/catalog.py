@@ -10,32 +10,19 @@ from enum import StrEnum
 from typing import Annotated, Any, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import (
-    ARRAY,
-    ColumnElement,
-    Row,
-    Select,
-    String,
-    false,
-    func,
-    literal,
-    or_,
-    select,
-    true,
-)
+from sqlalchemy import ColumnElement, Row, Select, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.fields import AllergenList, Budget, CityName, CuisineName
-from app.db.models import Allergen, Diet, Dish, Profile, Restaurant, VegType
+from app.db.models import Diet, Dish, Profile, Restaurant
 from app.delivery import distance_km, eta_minutes
-
-
-class ProfileIncompleteError(Exception):
-    """The profile lacks something that a search needs."""
-
-    def __init__(self, missing: list[str]) -> None:
-        super().__init__("Profile incomplete")
-        self.missing = missing
+from app.safety import (
+    ProfileIncompleteError,
+    Restrictions,
+    dish_is_allowed,
+    load_profile,
+    stored_restrictions,
+)
 
 
 class Sort(StrEnum):
@@ -86,63 +73,26 @@ class RestaurantFilters(MenuFilters):
 
 
 @dataclass(frozen=True)
-class Restrictions:
-    """What a dish must satisfy: every diet listed, and none of the allergens."""
-
-    diets: list[Diet]
-    allergens: list[Allergen]
-
-
-@dataclass(frozen=True)
 class Page:
     restrictions: Restrictions
     total: int
     rows: list[Row[Any]]
 
 
-def _load_profile(session: Session, user_id: uuid.UUID) -> Profile:
-    """Return the profile, if it says what the user can eat.
-
-    Searching without a diet or allergens would treat "not stated" as "no restrictions".
-    """
-    profile = session.get(Profile, user_id) or Profile(user_id=user_id)
-    missing = [name for name in ("diet", "allergens") if getattr(profile, name) is None]
-    if missing:
-        raise ProfileIncompleteError(missing)
-    return profile
-
-
 def _combine(profile: Profile, filters: MenuFilters) -> Restrictions:
     """Add the requested restrictions to the stored ones."""
+    stored = stored_restrictions(profile)
     requested = [filters.diet] if filters.diet not in (None, profile.diet) else []
     return Restrictions(
-        diets=[profile.diet, *requested],
-        allergens=sorted({*profile.allergens, *filters.allergens}),
+        diets=[*stored.diets, *requested],
+        allergens=sorted({*stored.allergens, *filters.allergens}),
     )
-
-
-def _allowed_by(diet: Diet) -> ColumnElement[bool]:
-    match diet:
-        case Diet.VEG:
-            return Dish.veg_type == VegType.VEG
-        case Diet.JAIN:
-            return Dish.jain_friendly
-        case Diet.EGGETARIAN:
-            return Dish.veg_type.in_([VegType.VEG, VegType.EGG])
-        case Diet.NONVEG:
-            return true()
-        case _:
-            return false()
 
 
 def _dish_conditions(
     profile: Profile, restrictions: Restrictions, filters: MenuFilters
 ) -> list[ColumnElement[bool]]:
-    conditions = [_allowed_by(diet) for diet in restrictions.diets]
-    if restrictions.allergens:
-        avoided = literal(restrictions.allergens, ARRAY(String))
-        # "&&" is true when the two lists share an element.
-        conditions.append(~Dish.allergens.bool_op("&&")(avoided))
+    conditions = [dish_is_allowed(restrictions)]
     if filters.max_price is not None:
         conditions.append(Dish.price <= filters.max_price)
     if filters.min_spice is not None:
@@ -161,11 +111,11 @@ def _count(session: Session, statement: Select[Any]) -> int:
 
 def search_restaurants(session: Session, user_id: uuid.UUID, filters: RestaurantFilters) -> Page:
     """Find open restaurants with at least one dish that passes every filter by itself."""
-    profile = _load_profile(session, user_id)
+    profile = load_profile(session, user_id)
+    restrictions = _combine(profile, filters)
     city = filters.city or profile.city
     if city is None:
         raise ProfileIncompleteError(["city"])
-    restrictions = _combine(profile, filters)
 
     lowest_price = func.min(Dish.price)
     fastest_eta = func.min(eta_minutes(profile))
@@ -216,7 +166,8 @@ def get_menu(
 
     A closed restaurant has no dishes to order.
     """
-    profile = _load_profile(session, user_id)
+    profile = load_profile(session, user_id)
+    restrictions = _combine(profile, filters)
     restaurant = session.execute(
         select(
             Restaurant.id,
@@ -232,7 +183,6 @@ def get_menu(
     ).one_or_none()
     if restaurant is None:
         return None
-    restrictions = _combine(profile, filters)
 
     eta = eta_minutes(profile)
     order = {
