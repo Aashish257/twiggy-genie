@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup and login exist. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login and user profiles exist. Everything else below is planned.
 
 ## Components
 
@@ -24,7 +24,7 @@ Status: the frontend, the backend and its PostgreSQL connection are scaffolded w
 | Table                 | Key                  | Purpose                                                       |
 | --------------------- | -------------------- | ------------------------------------------------------------- |
 | `users`               | UUID                 | Accounts. Email is unique, ignoring case                      |
-| `profiles`            | `user_id`            | Diet, allergens, maximum spice level, city and budget         |
+| `profiles`            | `user_id`            | Diet, allergens, spice limit, delivery location and budget    |
 | `restaurants`         | Dataset ID (`R001`)  | Catalog                                                       |
 | `dishes`              | Dataset ID (`D0001`) | Catalog                                                       |
 | `carts`               | UUID                 | One current cart per user                                     |
@@ -63,6 +63,25 @@ Endpoints require a signed-in user by declaring a `CurrentUser` parameter. It ch
 - **Attempt limits per 15 minutes:** 5 failed logins per address and email, 20 per address and 50 per email, plus 10 signups per address. Counts are in memory, so they reset on restart and are not shared between server processes.
 - **Hashing** runs 2 at a time in each process, with 8 waiting. Further requests get `503`.
 - **Validation errors** never repeat the submitted values.
+
+## Profile
+
+`GET /api/profile` and `PATCH /api/profile` act only on the signed-in user. No request field accepts a user ID.
+
+| Field                   | Accepted values                                                                          |
+| ----------------------- | ---------------------------------------------------------------------------------------- |
+| `diet`                  | `veg`, `jain`, `eggetarian` or `nonveg`                                                  |
+| `allergens`             | `dairy`, `egg`, `gluten`, `peanut`, `shellfish`, `soy`, `tree_nut` and common words for them |
+| `delivery_address`      | 1 to 300 characters, stored on one line                                                  |
+| `city`                  | The six cities in the catalog, and former names such as Bangalore                        |
+| `latitude`, `longitude` | Decimal degrees within India (6 to 38, 68 to 98), always sent together                   |
+| `budget`                | Rupees above 0 with at most two decimals. Returned as a string to keep it exact          |
+
+- **Partial updates:** omitted fields keep their value and `null` clears one. A single statement writes only the fields sent, so simultaneous updates to different fields are all kept.
+- **Not stated is not "none":** a `null` allergen list means that the user has not answered, and `[]` means no allergies. `null` must never be treated as "no restrictions".
+- **Unknown input is rejected:** this covers unsupported allergens, the ambiguous "nuts" and misspelled field names. Ignoring them would make users believe that they are protected.
+- **Incomplete profiles:** `missing_fields` lists what is still needed to order. Ordering must refuse to continue while it is not empty.
+- **Distance and ETA:** coordinates use the same format as the restaurants. Without them, the ETA is unknown and must not be guessed. Changing the address does not change the coordinates, so clients must send both.
 
 ## Database health check
 

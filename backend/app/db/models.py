@@ -147,23 +147,37 @@ class User(Base):
 
 
 class Profile(Base):
-    """Food preferences. Each user has at most one profile."""
+    """Food preferences and delivery location. Each user has at most one profile.
+
+    NULL means that the user has not said. It must never be treated as "no restrictions".
+    """
 
     __tablename__ = "profiles"
     __table_args__ = (
         _one_of("diet", Diet),
         _known_allergens(),
         CheckConstraint("max_spice_level BETWEEN 0 AND 5", name="max_spice_level_range"),
+        _not_blank("delivery_address"),
+        CheckConstraint("latitude BETWEEN -90 AND 90", name="latitude_range"),
+        CheckConstraint("longitude BETWEEN -180 AND 180", name="longitude_range"),
+        CheckConstraint(
+            "(latitude IS NULL) = (longitude IS NULL)", name="coordinates_together"
+        ),
         _positive_money("budget"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
-    diet: Mapped[Diet] = mapped_column(_enum(Diet))
-    allergens: Mapped[Allergens]
+    diet: Mapped[Diet | None] = mapped_column(_enum(Diet))
+    # An empty list means "no allergies". There is no default, so NULL stays distinct.
+    allergens: Mapped[list[str] | None] = mapped_column(ARRAY(String(20)))
     max_spice_level: Mapped[SmallInt | None]
+    delivery_address: Mapped[str | None] = mapped_column(String(300))
     city: Mapped[str | None] = mapped_column(String(100))
+    # Decimal degrees, like the restaurants, so that distances can be calculated.
+    latitude: Mapped[float | None] = mapped_column(Double)
+    longitude: Mapped[float | None] = mapped_column(Double)
     budget: Mapped[Money | None]
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]

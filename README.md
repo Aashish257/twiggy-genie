@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 2 in progress. The API and database health checks, database schema, catalog seed, signup and login are in place. Ordering features are not implemented yet.
+> **Status:** Milestone 2 in progress. The API and database health checks, database schema, catalog seed, signup, login and user profiles are in place. Ordering features are not implemented yet.
 
 ## Objectives
 
@@ -93,8 +93,10 @@ Open <http://localhost:5173>. The page shows `Backend: Connected` when it can re
 | `GET /api/health/db`    | Check the database connection | `200`, or `503` if the database is unavailable              |
 | `POST /api/auth/signup` | Create an account             | `201` with a token, `409` if the email is taken             |
 | `POST /api/auth/login`  | Log in                        | `200` with a token, `401` if the email or password is wrong |
+| `GET /api/profile`      | Read your own profile         | `200`, with `null` for anything not set                     |
+| `PATCH /api/profile`    | Change the fields you send    | `200` with the updated profile, `422` for invalid input     |
 
-Signup and login take a JSON `email` and `password`. They can also return `422` for invalid input, `429` after too many attempts, or `503` when the server is busy. Send the token to protected endpoints as `Authorization: Bearer <token>`.
+Signup and login take a JSON `email` and `password`. They can also return `422` for invalid input, `429` after too many attempts, or `503` when the server is busy. Send the token to protected endpoints, such as the profile, as `Authorization: Bearer <token>`. They return `401` without a valid one.
 
 `--no-proxy-headers` stops clients from faking their address to avoid the attempt limits. Behind a production proxy, use `--forwarded-allow-ips` with the proxy's address instead, and make sure the proxy overwrites `X-Forwarded-For`.
 

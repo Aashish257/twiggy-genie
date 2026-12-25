@@ -98,3 +98,29 @@ def test_signup_and_login_log_nothing_sensitive(
     tokens = [signup.json()["access_token"], login.json()["access_token"]]
     for secret in [EMAIL, "correct-password", "wrong-password", "$argon2id$", *tokens]:
         assert secret not in caplog.text
+
+
+@pytest.mark.integration
+def test_profile_updates_log_nothing_sensitive(
+    request: pytest.FixtureRequest, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.DEBUG, logger="sqlalchemy.engine")
+    api = request.getfixturevalue("api")
+    account = {"email": EMAIL, "password": "correct-password"}
+    token = api.post("/api/auth/signup", json=account).json()["access_token"]
+    profile = {
+        "delivery_address": "12 Private Road",
+        "allergens": ["shellfish"],
+        "latitude": 12.98765,
+        "longitude": 77.65432,
+    }
+
+    response = api.patch(
+        "/api/profile", json=profile, headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert response.status_code == 200
+    assert "INSERT INTO profiles" in caplog.text
+    for private in ["12 Private Road", "shellfish", "12.98765", "77.65432"]:
+        assert private not in caplog.text

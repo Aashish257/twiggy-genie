@@ -47,6 +47,6 @@ The database cannot enforce these rules on its own. The application must:
 5. **Treat order items as fixed** once created, and enforce the order status sequence.
 6. **Refuse orders** from closed restaurants, and check diet and allergens in code.
 7. **Set time limits** on database work in request handlers.
-8. **Store a delivery address** with each order. The schema has none yet.
+8. **Store a delivery address** with each order. Profiles have one, but an order needs its own copy, because the profile can change later.
 9. **Keep restaurant and dish text as data.** Eight descriptions contain prompt injections.
 10. **Use new migrations** for schema changes once the first one has been applied to a database that matters.

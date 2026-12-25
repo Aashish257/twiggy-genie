@@ -1,6 +1,7 @@
 import pytest
 from alembic import command
 from sqlalchemy import inspect, text
+from sqlalchemy.exc import IntegrityError
 
 from app.core.config import Settings
 from app.db.models import Base
@@ -48,3 +49,33 @@ def test_adding_password_hash_keeps_existing_users() -> None:
             row = connection.execute(text("SELECT email, password_hash FROM users")).one()
         engine.dispose()
         assert row == ("old@example.com", None)
+
+
+def test_extending_profiles_keeps_existing_data_and_does_not_invent_any() -> None:
+    with temporary_database() as settings:
+        config = alembic_config(settings)
+        command.upgrade(config, "b9ac9d2b7f34")  # The schema before the change.
+
+        engine = create_db_engine(settings)
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "WITH new_user AS (INSERT INTO users (email) VALUES ('old@example.com')"
+                    " RETURNING id) INSERT INTO profiles (user_id, diet, allergens, budget)"
+                    " SELECT id, 'jain', '{peanut}', 250 FROM new_user"
+                )
+            )
+
+        command.upgrade(config, "head")
+
+        with engine.begin() as connection:
+            row = connection.execute(
+                text("SELECT diet, allergens, budget, delivery_address, latitude FROM profiles")
+            ).one()
+            assert row == ("jain", ["peanut"], 250, None, None)
+            connection.execute(text("UPDATE profiles SET allergens = NULL"))
+
+        # Going back would have to turn "not stated" into "no allergies", so it must fail.
+        with pytest.raises(IntegrityError):
+            command.downgrade(config, "b9ac9d2b7f34")
+        engine.dispose()
