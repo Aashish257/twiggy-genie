@@ -1,18 +1,14 @@
 """Values that endpoints can ask FastAPI for."""
 
-import uuid
-from dataclasses import dataclass
 from ipaddress import IPv6Address, ip_address, ip_network
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
 
+from app.authentication import AuthenticatedUser, authenticate
 from app.core.config import Settings
 from app.core.rate_limit import RateLimiter
-from app.core.tokens import InvalidTokenError, read_access_token
-from app.db.models import User
 from app.db.session import SessionDep
 
 def _get_app_settings(request: Request) -> Settings:
@@ -48,14 +44,6 @@ def forbid_caching(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
-@dataclass(frozen=True)
-class AuthenticatedUser:
-    """The signed-in user, without the password hash, so that no endpoint can return it."""
-
-    id: uuid.UUID
-    email: str
-
-
 # auto_error=False lets every failure below give the same response.
 _bearer = HTTPBearer(auto_error=False)
 
@@ -72,15 +60,10 @@ def _get_current_user(
     )
     if credentials is None:
         raise unauthorized
-    try:
-        user_id = read_access_token(credentials.credentials, settings)
-    except InvalidTokenError:
-        raise unauthorized from None
-    # The token stays valid after an account is deleted, so check on every request.
-    user = session.execute(select(User.id, User.email).where(User.id == user_id)).one_or_none()
+    user = authenticate(session, credentials.credentials, settings)
     if user is None:
         raise unauthorized
-    return AuthenticatedUser(id=user.id, email=user.email)
+    return user
 
 
 CurrentUser = Annotated[AuthenticatedUser, Depends(_get_current_user)]

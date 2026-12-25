@@ -18,6 +18,7 @@ from app.core.passwords import HashingBusyError
 from app.core.rate_limit import RateLimitedError, RateLimiter
 from app.db.health import DatabaseProbe
 from app.db.session import create_db_engine
+from app.mcp_server import MCP_PATH, create_mcp_app, create_mcp_server
 from app.refusals import RefusedError
 from app.safety import ProfileIncompleteError
 from app.simulator import OrderSimulator
@@ -34,7 +35,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             settings.order_simulator_interval_seconds,
         )
         simulator.start()
-    yield
+    # A nested app's own startup never runs, so start the MCP server here.
+    async with app.state.mcp_server.session_manager.run():
+        yield
     if simulator is not None:
         simulator.stop()
     app.state.db_engine.dispose()
@@ -60,6 +63,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(RefusedError, refused_response)
     app.add_exception_handler(ProfileIncompleteError, profile_incomplete_response)
     app.include_router(api_router)
+
+    app.state.mcp_server = create_mcp_server(app.state.db_engine, settings)
+    # One exact path. Mounting at "/" would also take over the API's 404 responses.
+    app.add_route(MCP_PATH, create_mcp_app(app.state.mcp_server, settings))
     return app
 
 

@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 3 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. The MCP server is not implemented yet.
+> **Status:** Milestone 4 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. The MCP server accepts authenticated connections but has no tools yet.
 
 ## Objectives
 
@@ -208,6 +208,35 @@ An order goes through `placed`, `accepted`, `preparing`, `out_for_delivery` and 
 - An order can be cancelled until it is `out_for_delivery`. After that, the answer is `409` with the code `order_not_cancellable`. Repeating a successful cancellation returns the same order.
 - Another user's order gives the same `404`, with the code `order_not_found`, as one that does not exist.
 
+### Connecting an MCP client
+
+AI assistants connect to `http://localhost:8000/mcp` with the Streamable HTTP transport. Every request needs the same `Authorization: Bearer <token>` header as the REST API, from a login or from `POST /api/eval/token`. The server has no tools yet, so the list is empty:
+
+```bash
+cd backend
+TOKEN=... .venv/bin/python - <<'EOF'
+import asyncio, os
+import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+async def main():
+    headers = {"Authorization": f"Bearer {os.environ['TOKEN']}"}
+    async with httpx2.AsyncClient(headers=headers) as http:
+        transport = streamable_http_client("http://localhost:8000/mcp", http_client=http)
+        async with Client(transport) as client:
+            print((await client.list_tools()).tools)
+
+asyncio.run(main())
+EOF
+```
+
+| Response | Reason                                                                                    |
+| -------- | ----------------------------------------------------------------------------------------- |
+| `401`    | The token is missing, invalid or expired, or its user no longer exists                    |
+| `421`    | The hostname is not in `MCP_ALLOWED_HOSTS`                                                |
+| `403`    | A browser sent the request from a website that is not in `CORS_ORIGINS`                   |
+
 ## Database
 
 | Task                     | Directory       | Command                                                   |
@@ -245,6 +274,7 @@ Docker Compose and both applications read the `.env` file at the repository root
 | Variable            | Used by          | Default                                       | Purpose                                                              |
 | ------------------- | ---------------- | --------------------------------------------- | -------------------------------------------------------------------- |
 | `CORS_ORIGINS`      | Backend          | Port 5173 on `localhost` and `127.0.0.1`      | Comma-separated browser origins allowed to call the API directly     |
+| `MCP_ALLOWED_HOSTS` | Backend          | `localhost` and `127.0.0.1`, any port         | Comma-separated hostnames at which clients reach `/mcp`              |
 | `POSTGRES_USER`     | Compose, backend | `twiggy`                                      | Database user                                                        |
 | `POSTGRES_PASSWORD` | Compose, backend | None (required)                               | Database password                                                    |
 | `POSTGRES_DB`       | Compose, backend | `twiggy_genie`                                | Database name                                                        |

@@ -32,6 +32,14 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
     ]
 
+    # The hostnames at which clients reach /mcp. ":*" allows any port.
+    mcp_allowed_hosts: Annotated[list[str], NoDecode] = [
+        "localhost",
+        "localhost:*",
+        "127.0.0.1",
+        "127.0.0.1:*",
+    ]
+
     postgres_user: str = "twiggy"
     postgres_password: SecretStr = SecretStr("")
     postgres_db: str = "twiggy_genie"
@@ -76,11 +84,11 @@ class Settings(BaseSettings):
             database=self.postgres_db,
         )
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "mcp_allowed_hosts", mode="before")
     @classmethod
-    def split_origins(cls, value: object) -> object:
+    def split_commas(cls, value: object) -> object:
         if isinstance(value, str):
-            return [origin.strip() for origin in value.split(",") if origin.strip()]
+            return [item.strip() for item in value.split(",") if item.strip()]
         return value
 
 

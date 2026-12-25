@@ -21,6 +21,15 @@ def test_origins_are_read_from_a_comma_separated_variable(
     assert Settings(_env_file=None).cors_origins == ["http://a.test", "http://b.test"]
 
 
+def test_mcp_hosts_are_local_unless_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
+    local = ["localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*"]
+    assert Settings(_env_file=None).mcp_allowed_hosts == local
+
+    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "api.example.com, localhost:*")
+    assert Settings(_env_file=None).mcp_allowed_hosts == ["api.example.com", "localhost:*"]
+
+
 def test_missing_jwt_secret_stops_startup_without_leaking_other_secrets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

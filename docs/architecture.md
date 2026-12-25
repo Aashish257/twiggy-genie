@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders exist. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, placing, tracking and cancelling orders, and an authenticated MCP server without tools exist. Everything else below is planned.
 
 ## Components
 
@@ -55,7 +55,7 @@ Restaurant descriptions are stored exactly as supplied, including the known prom
 
 ## Authentication
 
-Endpoints require a signed-in user by declaring a `CurrentUser` parameter. It checks the token and looks the user up on every request.
+Endpoints require a signed-in user by declaring a `CurrentUser` parameter. It checks the token and looks the user up on every request. The check itself is in `app/authentication.py`, which the MCP server uses too.
 
 - **Passwords** are stored only as Argon2id hashes. The database rejects any other value. A `NULL` hash means that no password has been set.
 - **Tokens** are JWTs signed with HS256. They contain only the user ID, issue time and expiry, and last 60 minutes by default. They cannot be revoked early, so each request must check that the user still exists.
@@ -161,6 +161,17 @@ placed ──> accepted ──> preparing ──> out_for_delivery ──> deliv
 - **Reads** never change an order, so a status can be up to one interval behind.
 
 The triggers protect against mistakes in the application. The database role that the application uses owns the tables, so it could still disable them or use `TRUNCATE`.
+
+## MCP server
+
+`app/mcp_server.py` uses the official Python MCP SDK and serves Streamable HTTP at `/mcp`, inside the same FastAPI application as the REST API. It has no tools yet. They will call the same service functions as the REST routes.
+
+- **Stateless:** each request is complete by itself. There are no sessions, so any server process can answer and no identity is kept between requests. Responses are plain JSON.
+- **Authentication:** FastAPI dependencies do not run for `/mcp`. The SDK calls `BearerTokenVerifier` for every request instead, which accepts exactly the tokens that the REST API accepts, from logins and from `/api/eval/token`.
+- **Current user:** tools call `current_user_id()`. The SDK keeps the user in a context variable, which is separate for each request, including in worker threads. Tools must never accept a user ID as an argument, because the model chooses the arguments.
+- **No OAuth discovery:** clients must be given a token. The server does not publish where to get one, because the REST API is not an OAuth server.
+- **Hostnames:** `/mcp` answers only to the names in `MCP_ALLOWED_HOSTS`, and to browsers only from `CORS_ORIGINS`. This stops DNS rebinding, in which a website points its own domain at a local server.
+- **Startup:** FastAPI does not run the startup code of a nested application, so `lifespan` in `app/main.py` starts the MCP session manager.
 
 ## Evaluation users
 
