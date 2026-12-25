@@ -20,32 +20,13 @@ from tests.support import (
     INJECTION,
     LATITUDE,
     LONGITUDE,
-    Customer,
+    Buyer,
     assert_refused,
     change_catalog,
     in_parallel,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("saved_catalog")]
-
-
-class Buyer(Customer):
-    """A user in Pune who can also preview and place orders."""
-
-    def try_preview(self) -> Response:
-        return self._api.post("/api/orders/preview", headers=self._headers)
-
-    def preview(self) -> dict:
-        response = self.try_preview()
-        assert response.status_code == 200, response.text
-        return response.json()
-
-    def confirmation(self) -> str:
-        return self.preview()["confirmation_id"]
-
-    def place(self, confirmation_id: object) -> Response:
-        body = {"confirmation_id": confirmation_id}
-        return self._api.post("/api/orders", json=body, headers=self._headers)
 
 
 @pytest.fixture
@@ -615,7 +596,9 @@ def test_details_cannot_change_between_the_checks_and_the_commit(
     user_id = db.scalar(select(User.id))
     db.rollback()
     with Session(api.app.state.db_engine) as placing:
-        orders.place_order(placing, user_id, confirmation_id)
+        orders.place_order(
+            placing, user_id, confirmation_id, api.app.state.settings.order_simulation
+        )
         db.execute(text("SET LOCAL lock_timeout = '200ms'"))
         with pytest.raises(OperationalError, match="lock timeout"):
             for part in statement.split(";"):

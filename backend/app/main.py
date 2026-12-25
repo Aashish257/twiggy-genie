@@ -20,11 +20,23 @@ from app.db.health import DatabaseProbe
 from app.db.session import create_db_engine
 from app.refusals import RefusedError
 from app.safety import ProfileIncompleteError
+from app.simulator import OrderSimulator
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings: Settings = app.state.settings
+    simulator = None
+    if settings.order_simulator_enabled:
+        simulator = OrderSimulator(
+            app.state.db_engine,
+            settings.order_simulation,
+            settings.order_simulator_interval_seconds,
+        )
+        simulator.start()
     yield
+    if simulator is not None:
+        simulator.stop()
     app.state.db_engine.dispose()
 
 

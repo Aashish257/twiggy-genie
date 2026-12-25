@@ -3,11 +3,11 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app import orders
-from app.api.dependencies import CurrentUser, forbid_caching
+from app.api.dependencies import CurrentUser, SettingsDep, forbid_caching
 from app.db.models import OrderStatus
 from app.db.session import SessionDep
 
@@ -23,6 +23,13 @@ class PlaceOrderRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     confirmation_id: uuid.UUID
+
+
+class PageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    limit: Annotated[int, Field(ge=1, le=50)] = 25
+    offset: Annotated[int, Field(ge=0, le=1_000_000)] = 0
 
 
 class _FromService(BaseModel):
@@ -69,7 +76,21 @@ class ConfirmationResponse(_Details):
 class OrderResponse(_Details):
     id: uuid.UUID
     status: OrderStatus
+    can_cancel: bool
+    # When each step was reached, or null if it has not been.
     placed_at: datetime
+    accepted_at: datetime | None
+    preparing_at: datetime | None
+    out_for_delivery_at: datetime | None
+    delivered_at: datetime | None
+    cancelled_at: datetime | None
+
+
+class OrderPageResponse(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    orders: list[OrderResponse]
 
 
 class PlacedResponse(BaseModel):
@@ -107,9 +128,15 @@ def preview_order(user: CurrentUser, session: SessionDep) -> orders.Confirmation
     },
 )
 def place_order(
-    body: PlaceOrderRequest, response: Response, user: CurrentUser, session: SessionDep
+    body: PlaceOrderRequest,
+    response: Response,
+    user: CurrentUser,
+    session: SessionDep,
+    settings: SettingsDep,
 ) -> Annotated[PlacedResponse | SecondConfirmationResponse, Field(discriminator="result")]:
-    placement = orders.place_order(session, user.id, body.confirmation_id)
+    placement = orders.place_order(
+        session, user.id, body.confirmation_id, settings.order_simulation
+    )
     session.commit()
     if placement.order is None:
         response.status_code = status.HTTP_202_ACCEPTED
@@ -119,3 +146,38 @@ def place_order(
     if placement.is_repeat:
         response.status_code = status.HTTP_200_OK
     return PlacedResponse(order=OrderResponse.model_validate(placement.order))
+
+
+@router.get("")
+def list_orders(
+    page: Annotated[PageRequest, Query()], user: CurrentUser, session: SessionDep
+) -> OrderPageResponse:
+    result = orders.list_orders(session, user.id, page.limit, page.offset)
+    return OrderPageResponse(
+        total=result.total,
+        limit=page.limit,
+        offset=page.offset,
+        orders=[OrderResponse.model_validate(order) for order in result.orders],
+    )
+
+
+@router.get(
+    "/{order_id}",
+    response_model=OrderResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"description": "Order not found"}},
+)
+def get_order(order_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> orders.OrderView:
+    return orders.get_order(session, user.id, order_id)
+
+
+@router.post(
+    "/{order_id}/cancel",
+    response_model=OrderResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"description": "Order not found"}},
+)
+def cancel_order(
+    order_id: uuid.UUID, user: CurrentUser, session: SessionDep, settings: SettingsDep
+) -> orders.OrderView:
+    order = orders.cancel_order(session, user.id, order_id, settings.order_simulation)
+    session.commit()
+    return order

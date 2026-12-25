@@ -51,6 +51,7 @@ async def refused_response(request: Request, error: RefusedError) -> JSONRespons
         Code.DISH_NOT_FOUND,
         Code.NOT_IN_CART,
         Code.CONFIRMATION_NOT_FOUND,
+        Code.ORDER_NOT_FOUND,
     )
     return JSONResponse(
         {"detail": error.message, "code": error.code},

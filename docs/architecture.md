@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing orders exist. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders exist. Everything else below is planned.
 
 ## Components
 
@@ -38,7 +38,9 @@ PostgreSQL enforces these rules, so application bugs cannot bypass them:
 - **Ownership:** an order's confirmation must belong to the same user and be for the same amount.
 - **One restaurant:** every item in a cart or order must come from that cart's or order's restaurant.
 - **Confirmation:** no order can exist without a confirmation, and a confirmation can place only one order. It lasts at most five minutes, cannot be used after that, and cannot be used again.
-- **Copies stay as they are:** triggers reject changes to an order, except to its status, and to its items and confirmation.
+- **Copies stay as they are:** triggers reject changes to an order, except to its status and times, and to its items and confirmation.
+- **Items:** they can be added only in the transaction that creates the order, cannot be deleted, and must add up to the total when it commits.
+- **Lifecycle:** an order starts as `placed` and can only take the steps listed under [Order lifecycle](#order-lifecycle). Recorded times are never rewritten and must agree with the status.
 - **Money:** amounts are `NUMERIC(10, 2)` rupees and must be positive.
 - **Food safety:** diets, dish types and allergens accept only known values, Jain-friendly dishes must be vegetarian, and spice levels run from 0 to 5.
 - **History:** users, restaurants and dishes that appear in orders cannot be deleted.
@@ -46,9 +48,7 @@ PostgreSQL enforces these rules, so application bugs cannot bypass them:
 The database does not enforce the following, so the application must:
 
 - Queries for carts and orders filter by the signed-in user.
-- Order status follows `placed`, `preparing`, `out_for_delivery`, `delivered`. Nothing changes the status yet.
 - An order's confirmation has been used, and is the second one if the total is above ₹2,000.
-- The order total equals the sum of its items, and items are not added or deleted later.
 - Closed restaurants do not take orders.
 
 Restaurant descriptions are stored exactly as supplied, including the known prompt injections. They are untrusted data and must never be used as instructions.
@@ -143,6 +143,24 @@ Above ₹2,000, the first confirmation returns `second_confirmation_required` wi
 **Contract for the MCP server:** the assistant must show the details and wait for a new message from the user before each confirmation. The server guarantees two separate steps, but it cannot tell whether a person approved them. The MCP server or agent must ensure that both do not happen within one turn.
 
 The profile's budget still applies. An order above it is refused, however often it is confirmed.
+
+## Order lifecycle
+
+```text
+placed ──> accepted ──> preparing ──> out_for_delivery ──> delivered
+   └───────────┴────────────┴──> cancelled
+```
+
+`app/lifecycle.py` holds the rules and `app/simulator.py` runs them in the background. The MCP tools can call `list_orders`, `get_order` and `cancel_order` in `app/orders.py`.
+
+- **Due times are stored.** `orders.next_step_at` says when the next step is due. Every second, a background thread moves on the orders that are due, up to 100 in each transaction. Nothing is kept in memory.
+- **Restarts:** orders catch up on every step they missed. Each step records the time it was due, not the time of the restart, so the history is the same as without one.
+- **Several servers** can run the simulator. Each locks the orders it works on, and the others skip them.
+- **Cancelling** locks the order and first takes any steps that are already due. An order that should have left by now is refused even if the simulator is late.
+- **Timings** come from the settings and apply when a step is scheduled, so a change affects an order from its following step. While the simulator is off, orders stay as they are and can be cancelled. Turning it on again makes them catch up.
+- **Reads** never change an order, so a status can be up to one interval behind.
+
+The triggers protect against mistakes in the application. The database role that the application uses owns the tables, so it could still disable them or use `TRUNCATE`.
 
 ## Evaluation users
 

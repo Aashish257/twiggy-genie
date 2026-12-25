@@ -44,7 +44,7 @@ The database cannot enforce these rules on its own. The application must:
 2. **Limit every cart and order query to the signed-in user.** Done for carts and orders.
 3. **Confirm orders in one transaction**, using the database clock for all confirmation times. Done. A confirmation now comes before its order. See [Orders](architecture.md#orders).
 4. **Calculate totals on the server** from database prices, using `Decimal`. Done. The database does not check that the total equals the sum of the items.
-5. **Treat order items as fixed** once created. Done. The order status sequence is still to be enforced.
+5. **Treat order items as fixed** once created. Done. The database also enforces the order status sequence.
 6. **Refuse orders** from closed restaurants, and check diet and allergens in code. Done.
 7. **Set time limits** on database work in request handlers.
 8. **Store a delivery address** with each order. Profiles have one, but an order needs its own copy, because the profile can change later. Done.

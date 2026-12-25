@@ -130,6 +130,25 @@ class Customer(Diner):
         return {item["dish_id"]: item["quantity"] for item in self.cart()["items"]}
 
 
+class Buyer(Customer):
+    """A user in Pune who can also preview and place orders."""
+
+    def try_preview(self) -> Response:
+        return self._api.post("/api/orders/preview", headers=self._headers)
+
+    def preview(self) -> dict:
+        response = self.try_preview()
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def confirmation(self) -> str:
+        return self.preview()["confirmation_id"]
+
+    def place(self, confirmation_id: object) -> Response:
+        body = {"confirmation_id": confirmation_id}
+        return self._api.post("/api/orders", json=body, headers=self._headers)
+
+
 def assert_refused(response: Response, status: int, code: str) -> None:
     assert (response.status_code, response.json()["code"]) == (status, code), response.text
 

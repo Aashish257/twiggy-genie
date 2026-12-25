@@ -59,6 +59,7 @@ class Allergen(StrEnum):
 
 class OrderStatus(StrEnum):
     PLACED = "placed"
+    ACCEPTED = "accepted"
     PREPARING = "preparing"
     OUT_FOR_DELIVERY = "out_for_delivery"
     DELIVERED = "delivered"
@@ -286,7 +287,8 @@ class Order(Base):
     """A confirmed order from one restaurant.
 
     The details are copies, so later changes to the profile or the catalog do not alter
-    them. A trigger in the migrations rejects updates to everything except the status.
+    them. Triggers in the migrations reject updates to them, changes to the items, and
+    status changes that are not steps of the lifecycle.
     """
 
     __tablename__ = "orders"
@@ -309,6 +311,16 @@ class Order(Base):
             "delivery_longitude BETWEEN -180 AND 180", name="delivery_longitude_range"
         ),
         CheckConstraint("eta_minutes > 0", name="eta_minutes_positive"),
+        # The migration also adds times_match_status and times_in_order.
+        CheckConstraint(
+            "(status IN ('delivered', 'cancelled')) = (next_step_at IS NULL)",
+            name="next_step_unless_final",
+        ),
+        Index(
+            "ix_orders_next_step_at",
+            "next_step_at",
+            postgresql_where=text("next_step_at IS NOT NULL"),
+        ),
         UniqueConstraint("restaurant_id", "id"),
         Index("ix_orders_user_id_created_at", "user_id", "created_at"),
     )
@@ -331,7 +343,14 @@ class Order(Base):
     delivery_latitude: Mapped[float] = mapped_column(Double)
     delivery_longitude: Mapped[float] = mapped_column(Double)
     eta_minutes: Mapped[int]
-    created_at: Mapped[CreatedAt]
+    created_at: Mapped[CreatedAt]  # Also the time it was placed.
+    accepted_at: Mapped[Timestamp | None]
+    preparing_at: Mapped[Timestamp | None]
+    out_for_delivery_at: Mapped[Timestamp | None]
+    delivered_at: Mapped[Timestamp | None]
+    cancelled_at: Mapped[Timestamp | None]
+    # When the simulator should move the order on. NULL once it is delivered or cancelled.
+    next_step_at: Mapped[Timestamp | None] = mapped_column(server_default=func.now())
     updated_at: Mapped[UpdatedAt]
 
     items: Mapped[list["OrderItem"]] = relationship()

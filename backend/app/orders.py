@@ -1,7 +1,9 @@
-"""Previewing and placing orders. An order exists only once the user has confirmed it.
+"""Placing, listing and cancelling orders. An order exists only once it is confirmed.
 
     preview_order  -> a confirmation that is valid for five minutes
     place_order    -> the order, or for an expensive order a second confirmation
+
+    list_orders, get_order, cancel_order  -> the user's own orders
 
 Callers commit. Placing an order saves it, uses up the confirmation and clears the cart in
 the same transaction, so either all of it happens or none.
@@ -14,9 +16,9 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from app import cart
+from app import cart, lifecycle
 from app.db.models import (
     Cart,
     CartItem,
@@ -29,6 +31,7 @@ from app.db.models import (
     Restaurant,
 )
 from app.delivery import eta_minutes
+from app.lifecycle import Simulation
 from app.refusals import Code, RefusedError
 from app.safety import ProfileIncompleteError, load_profile
 
@@ -90,12 +93,24 @@ class ConfirmationView:
 class OrderView:
     id: uuid.UUID
     status: OrderStatus
+    can_cancel: bool
     placed_at: datetime
+    accepted_at: datetime | None
+    preparing_at: datetime | None
+    out_for_delivery_at: datetime | None
+    delivered_at: datetime | None
+    cancelled_at: datetime | None
     restaurant: OrderRestaurant
     items: list[OrderLine]
     total: Decimal
     delivery: Delivery
     eta_minutes: int
+
+
+@dataclass(frozen=True)
+class OrderPage:
+    orders: list[OrderView]
+    total: int
 
 
 @dataclass(frozen=True)
@@ -122,7 +137,9 @@ def preview_order(session: Session, user_id: uuid.UUID) -> ConfirmationView:
     return _view_confirmation(_save_confirmation(session, user_id, draft))
 
 
-def place_order(session: Session, user_id: uuid.UUID, confirmation_id: uuid.UUID) -> Placement:
+def place_order(
+    session: Session, user_id: uuid.UUID, confirmation_id: uuid.UUID, simulation: Simulation
+) -> Placement:
     """Use a confirmation. Repeating the call returns the first result again."""
     # Locking the cart makes simultaneous attempts by the same user wait for each other.
     current_cart = cart.lock_cart(session, user_id)
@@ -159,9 +176,52 @@ def place_order(session: Session, user_id: uuid.UUID, confirmation_id: uuid.UUID
     if _needs_two_steps(confirmation) and confirmation.first_confirmation_id is None:
         second = _save_confirmation(session, user_id, draft, first=confirmation)
         return Placement(confirmation=_view_confirmation(second))
-    order = _save_order(session, confirmation, draft)
+    order = _save_order(session, confirmation, draft, simulation)
     cart.clear_cart(session, user_id)
     return Placement(order=_view_order(order))
+
+
+def list_orders(session: Session, user_id: uuid.UUID, limit: int, offset: int) -> OrderPage:
+    """Return the user's orders, newest first."""
+    total = session.scalars(
+        select(func.count()).select_from(Order).where(Order.user_id == user_id)
+    ).one()
+    orders = session.scalars(
+        select(Order)
+        .where(Order.user_id == user_id)
+        .order_by(Order.created_at.desc(), Order.id)
+        .limit(limit)
+        .offset(offset)
+        .options(selectinload(Order.items))
+    )
+    return OrderPage([_view_order(order) for order in orders], total)
+
+
+def get_order(session: Session, user_id: uuid.UUID, order_id: uuid.UUID) -> OrderView:
+    return _view_order(_load_order(session, user_id, order_id))
+
+
+def cancel_order(
+    session: Session, user_id: uuid.UUID, order_id: uuid.UUID, simulation: Simulation
+) -> OrderView:
+    """Cancel an order that has not left yet. Repeating it returns the same order."""
+    # The lock settles races with the simulator and with other cancellations.
+    order = _load_order(session, user_id, order_id, lock=True)
+    lifecycle.cancel(session, order, simulation)
+    return _view_order(order)
+
+
+def _load_order(
+    session: Session, user_id: uuid.UUID, order_id: uuid.UUID, *, lock: bool = False
+) -> Order:
+    query = select(Order).where(Order.id == order_id, Order.user_id == user_id)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    order = session.scalars(query).one_or_none()
+    if order is None:
+        # The same answer for another user's order, so that it reveals nothing.
+        raise RefusedError(Code.ORDER_NOT_FOUND, "There is no such order")
+    return order
 
 
 def _draft_order(session: Session, user_id: uuid.UUID) -> _Draft:
@@ -253,7 +313,9 @@ def _save_confirmation(
     return confirmation
 
 
-def _save_order(session: Session, confirmation: OrderConfirmation, draft: _Draft) -> Order:
+def _save_order(
+    session: Session, confirmation: OrderConfirmation, draft: _Draft, simulation: Simulation
+) -> Order:
     delivery = draft.snapshot["delivery"]
     order = Order(
         user_id=confirmation.user_id,
@@ -266,6 +328,7 @@ def _save_order(session: Session, confirmation: OrderConfirmation, draft: _Draft
         delivery_latitude=delivery["latitude"],
         delivery_longitude=delivery["longitude"],
         eta_minutes=draft.eta_minutes,
+        next_step_at=func.now() + simulation.delay_after(OrderStatus.PLACED),
         items=[
             OrderItem(
                 dish_id=item["dish_id"],
@@ -331,7 +394,13 @@ def _view_order(order: Order) -> OrderView:
     return OrderView(
         id=order.id,
         status=order.status,
+        can_cancel=order.status in lifecycle.CANCELLABLE,
         placed_at=order.created_at,
+        accepted_at=order.accepted_at,
+        preparing_at=order.preparing_at,
+        out_for_delivery_at=order.out_for_delivery_at,
+        delivered_at=order.delivered_at,
+        cancelled_at=order.cancelled_at,
         restaurant=OrderRestaurant(order.restaurant_id, order.restaurant_name),
         items=[
             OrderLine(item.dish_id, item.dish_name, item.unit_price, item.quantity)

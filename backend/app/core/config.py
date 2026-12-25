@@ -1,3 +1,4 @@
+from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated
@@ -6,7 +7,13 @@ from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy import URL
 
+from app.db.models import OrderStatus
+from app.lifecycle import Simulation
+
 ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+
+# At most a day, which also excludes infinity.
+Seconds = Annotated[float, Field(gt=0, le=86_400)]
 
 
 class Settings(BaseSettings):
@@ -35,6 +42,28 @@ class Settings(BaseSettings):
     # can log in as any user. HS256 needs at least 32 bytes.
     jwt_secret: Annotated[SecretStr, Field(min_length=32)]
     jwt_expiry_minutes: Annotated[int, Field(gt=0)] = 60
+
+    # Moves orders on automatically. Each time is counted from the previous step.
+    order_simulator_enabled: bool = True
+    order_simulator_interval_seconds: Seconds = 1
+    order_accepted_after_seconds: Seconds = 15
+    order_preparing_after_seconds: Seconds = 15
+    order_out_for_delivery_after_seconds: Seconds = 60
+    order_delivered_after_seconds: Seconds = 90
+
+    @property
+    def order_simulation(self) -> Simulation:
+        return Simulation(
+            is_enabled=self.order_simulator_enabled,
+            delays={
+                OrderStatus.ACCEPTED: timedelta(seconds=self.order_accepted_after_seconds),
+                OrderStatus.PREPARING: timedelta(seconds=self.order_preparing_after_seconds),
+                OrderStatus.OUT_FOR_DELIVERY: timedelta(
+                    seconds=self.order_out_for_delivery_after_seconds
+                ),
+                OrderStatus.DELIVERED: timedelta(seconds=self.order_delivered_after_seconds),
+            },
+        )
 
     @property
     def database_url(self) -> URL:

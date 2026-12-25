@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 3 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing orders are in place. Order tracking and the MCP server are not implemented yet.
+> **Status:** Milestone 3 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. The MCP server is not implemented yet.
 
 ## Objectives
 
@@ -105,6 +105,9 @@ Open <http://localhost:5173>. The page shows `Backend: Connected` when it can re
 | `DELETE /api/cart`      | Clear the cart                | `200` with the empty cart                                   |
 | `POST /api/orders/preview` | Show what would be ordered | `200` with a `confirmation_id`, or `409`                    |
 | `POST /api/orders`      | Order: `{"confirmation_id": "..."}` | `201` with the order, `202` if a second confirmation is needed, `200` for a repeat, `404` or `409` |
+| `GET /api/orders`       | List your orders, newest first | `200`                                                      |
+| `GET /api/orders/{id}`  | Track an order                | `200`, or `404`                                             |
+| `POST /api/orders/{id}/cancel` | Cancel an order        | `200` with the order, `404`, or `409` if it is too late     |
 
 Signup and login take a JSON `email` and `password`. They can also return `422` for invalid input, `429` after too many attempts, or `503` when the server is busy. Send the token to protected endpoints, such as the profile, as `Authorization: Bearer <token>`. They return `401` without a valid one.
 
@@ -196,6 +199,15 @@ If a response is lost, send the same `confirmation_id` again. It returns the ori
 
 `dish_not_allowed`, `restaurant_closed`, `over_budget` and `profile_incomplete` also apply, both to the preview and when placing the order.
 
+### Tracking and cancelling
+
+An order goes through `placed`, `accepted`, `preparing`, `out_for_delivery` and `delivered`. A simulator moves it on automatically, by default in 3 minutes from start to finish. The `eta_minutes` of the order is a realistic estimate and does not follow the simulator.
+
+- Responses show when each step was reached, or `null`, and whether the user `can_cancel`.
+- `GET /api/orders` accepts `limit` from 1 to 50 (default 25) and `offset`.
+- An order can be cancelled until it is `out_for_delivery`. After that, the answer is `409` with the code `order_not_cancellable`. Repeating a successful cancellation returns the same order.
+- Another user's order gives the same `404`, with the code `order_not_found`, as one that does not exist.
+
 ## Database
 
 | Task                     | Directory       | Command                                                   |
@@ -239,6 +251,9 @@ Docker Compose and both applications read the `.env` file at the repository root
 | `POSTGRES_HOST`     | Backend          | `localhost`                                   | Database host                                                        |
 | `POSTGRES_PORT`     | Compose, backend | `5432`                                        | Database port on this machine                                        |
 | `JWT_SECRET`        | Backend          | None (required)                               | Signs login tokens; at least 32 characters. Changing it logs everyone out |
+| `ORDER_SIMULATOR_ENABLED` | Backend     | `true`                                        | Whether orders move on automatically                                 |
+| `ORDER_SIMULATOR_INTERVAL_SECONDS` | Backend | `1`                                      | How often to look for orders whose next step is due                  |
+| `ORDER_ACCEPTED_AFTER_SECONDS`, `ORDER_PREPARING_AFTER_SECONDS`, `ORDER_OUT_FOR_DELIVERY_AFTER_SECONDS`, `ORDER_DELIVERED_AFTER_SECONDS` | Backend | `15`, `15`, `60`, `90` | Time from the previous step, from above 0 to 86400 |
 | `JWT_EXPIRY_MINUTES` | Backend         | `60`                                          | How long a login token is valid                                      |
 | `BACKEND_URL`       | Vite servers     | `http://localhost:8000`                       | Where `/api` requests are proxied in development and preview         |
 | `VITE_API_BASE_URL` | Frontend bundle  | Empty (same origin)                           | Backend URL for direct calls; fixed at build time and publicly visible |

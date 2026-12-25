@@ -22,6 +22,9 @@ class Code(StrEnum):
     CONFIRMATION_EXPIRED = "confirmation_expired"
     CONFIRMATION_STALE = "confirmation_stale"
 
+    ORDER_NOT_FOUND = "order_not_found"
+    ORDER_NOT_CANCELLABLE = "order_not_cancellable"
+
 
 class RefusedError(Exception):
     """The request was refused, and nothing has changed."""

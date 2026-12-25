@@ -111,15 +111,10 @@ def db(session: Session) -> Session:
         restaurant(),
         cart_item(),
         order_item(),
-        *(
-            order(status=f"'{status}'")
-            for status in ("placed", "preparing", "out_for_delivery", "delivered", "cancelled")
-        ),
+        order(),
         confirmation(),
         confirmation(used="now() + interval '4 min'"),
         confirmation(first=f"'{USED}'"),
-        # The status is the only part of an order that changes.
-        f"UPDATE orders SET status = 'preparing', updated_at = now() WHERE id = '{ORDER}'",
         f"UPDATE order_confirmations SET used_at = now() WHERE id = '{UNUSED}'",
     ],
 )
@@ -166,7 +161,9 @@ def test_valid_rows_are_accepted(db: Session, statement: str) -> None:
         ("ck_cart_items_quantity_positive", cart_item(qty=0)),
         ("fk_cart_items_dish", cart_item(dish_id="D9002")),
         ("fk_cart_items_cart", cart_item(dish_id="D9002", restaurant_id="R902")),
-        ("ck_orders_status_valid", order(status="'pending_confirmation'")),
+        # Only the first step is a valid start. See test_order_rules.py for the others.
+        ("orders_check_step", order(status="'delivered'")),
+        ("orders_check_step", order(created_at="now() - interval '1 day'")),
         ("ck_orders_total_amount_positive", order(total_amount="-1")),
         ("ck_orders_delivery_address_not_blank", order(delivery_address="' '")),
         ("ck_orders_delivery_latitude_range", order(delivery_latitude="91")),

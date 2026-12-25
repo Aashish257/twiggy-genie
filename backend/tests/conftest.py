@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 os.environ["JWT_SECRET"] = "test-only-secret-at-least-32-bytes"
 
 from app.core.config import Settings
-from app.db.models import Cart, Dish, Order, OrderConfirmation, OrderItem, Restaurant, User
+from app.db.models import Cart, Dish, Restaurant, User
 from app.db.session import create_db_engine
 from app.main import create_app
 from tests.support import catalog
@@ -45,7 +45,10 @@ def temporary_database() -> Iterator[Settings]:
     with server.connect() as connection:
         connection.execute(text(f"CREATE DATABASE {name}"))
         try:
-            yield configured.model_copy(update={"postgres_db": name})
+            yield configured.model_copy(
+                # Orders move on only in tests that ask for it.
+                update={"postgres_db": name, "order_simulator_enabled": False}
+            )
         finally:
             connection.execute(text(f"DROP DATABASE {name} WITH (FORCE)"))
     server.dispose()
@@ -77,6 +80,11 @@ def session(migrated_settings: Settings) -> Iterator[Session]:
     engine.dispose()
 
 
+def delete_orders(session: Session) -> None:
+    """Triggers stop DELETE from removing the items of an order, but not TRUNCATE."""
+    session.execute(text("TRUNCATE order_items, orders, order_confirmations"))
+
+
 @pytest.fixture
 def api(migrated_settings: Settings) -> Iterator[TestClient]:
     """A client for the whole API, using a temporary database. Users are deleted afterwards."""
@@ -84,9 +92,8 @@ def api(migrated_settings: Settings) -> Iterator[TestClient]:
     with TestClient(app) as client:
         yield client
         with Session(app.state.db_engine) as session:
-            # Users with orders cannot be deleted, so the orders go first.
-            for model in (OrderItem, Order, OrderConfirmation, User):
-                session.execute(delete(model))
+            delete_orders(session)
+            session.execute(delete(User))
             session.commit()
 
 
@@ -101,6 +108,7 @@ def saved_catalog(api: TestClient) -> Iterator[None]:
         session.commit()
     yield
     with Session(api.app.state.db_engine) as session:
-        for model in (OrderItem, Order, Cart, Dish, Restaurant):
+        delete_orders(session)
+        for model in (Cart, Dish, Restaurant):
             session.execute(delete(model))
         session.commit()
