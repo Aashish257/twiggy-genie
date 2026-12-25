@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import CurrentUser
-from app.core.vocabulary import parse_allergen, parse_city
+from app.api.fields import AllergenList, Budget, CityName
 from app.db.models import Allergen, Diet, Profile
 from app.db.session import SessionDep
 
@@ -49,10 +49,6 @@ def _clean_address(address: str) -> str:
     return address
 
 
-def _sort_unique(allergens: list[Allergen]) -> list[Allergen]:
-    return sorted(set(allergens))
-
-
 class ProfileUpdate(BaseModel):
     """The fields to change. Omitted fields keep their value, and null clears one."""
 
@@ -61,20 +57,13 @@ class ProfileUpdate(BaseModel):
 
     diet: Diet | None = None
     # An empty list means "no allergies". Null means "not stated".
-    allergens: (
-        Annotated[
-            list[Annotated[str, AfterValidator(parse_allergen)]],
-            Field(max_length=50),
-            AfterValidator(_sort_unique),
-        ]
-        | None
-    ) = None
+    allergens: AllergenList | None = None
     delivery_address: Annotated[str, AfterValidator(_clean_address)] | None = None
-    city: Annotated[str, AfterValidator(parse_city)] | None = None
+    city: CityName | None = None
     # Limited to India, which catches swapped coordinates and an accidental 0, 0.
     latitude: Annotated[float, Field(ge=6, le=38)] | None = None
     longitude: Annotated[float, Field(ge=68, le=98)] | None = None
-    budget: Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)] | None = None
+    budget: Budget | None = None
 
     @model_validator(mode="after")
     def _check_coordinates_together(self) -> Self:

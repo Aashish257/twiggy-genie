@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 2 in progress. The API and database health checks, database schema, catalog seed, signup, login and user profiles are in place. Ordering features are not implemented yet.
+> **Status:** Milestone 2 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles and evaluation tokens are in place. Ordering features are not implemented yet.
 
 ## Objectives
 
@@ -95,12 +95,42 @@ Open <http://localhost:5173>. The page shows `Backend: Connected` when it can re
 | `POST /api/auth/login`  | Log in                        | `200` with a token, `401` if the email or password is wrong |
 | `GET /api/profile`      | Read your own profile         | `200`, with `null` for anything not set                     |
 | `PATCH /api/profile`    | Change the fields you send    | `200` with the updated profile, `422` for invalid input     |
+| `POST /api/eval/token`  | Create an evaluation user     | `200` with a token, `422` for invalid input                 |
 
 Signup and login take a JSON `email` and `password`. They can also return `422` for invalid input, `429` after too many attempts, or `503` when the server is busy. Send the token to protected endpoints, such as the profile, as `Authorization: Bearer <token>`. They return `401` without a valid one.
 
 `--no-proxy-headers` stops clients from faking their address to avoid the attempt limits. Behind a production proxy, use `--forwarded-allow-ips` with the proxy's address instead, and make sure the proxy overwrites `X-Forwarded-For`.
 
 The database check answers within 3 seconds, even if PostgreSQL accepts connections but has stopped responding. See [the design notes](docs/architecture.md#database-health-check).
+
+### Evaluation tokens
+
+Automated evaluations get a fresh user with a complete profile from one request, without signing up:
+
+```bash
+curl -X POST http://localhost:8000/api/eval/token -H "Content-Type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 400}'
+```
+
+```json
+{"token": "eyJ..."}
+```
+
+- `diet`, `allergens` and `city` are required. Use `[]` for no allergies. `budget` can be left out or `null`.
+- Every request creates a separate user, even with the same body. Its token works like a login token and expires after `JWT_EXPIRY_MINUTES`.
+- These users have no password, so they cannot log in.
+- Each address can request 600 tokens in 15 minutes. Further requests get `429` with a `Retry-After` header.
+
+The request has no delivery address, so every evaluation user in a city gets the same made-up location in its centre. This keeps delivery times repeatable:
+
+| City      | Latitude | Longitude |
+| --------- | -------- | --------- |
+| Bengaluru | 12.9716  | 77.5946   |
+| Chennai   | 13.0827  | 80.2707   |
+| Delhi     | 28.6139  | 77.2090   |
+| Hyderabad | 17.3850  | 78.4867   |
+| Mumbai    | 19.0760  | 72.8777   |
+| Pune      | 18.5204  | 73.8567   |
 
 ## Database
 

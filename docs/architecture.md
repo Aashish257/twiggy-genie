@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login and user profiles exist. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles and evaluation tokens exist. Everything else below is planned.
 
 ## Components
 
@@ -82,6 +82,15 @@ Endpoints require a signed-in user by declaring a `CurrentUser` parameter. It ch
 - **Unknown input is rejected:** this covers unsupported allergens, the ambiguous "nuts" and misspelled field names. Ignoring them would make users believe that they are protected.
 - **Incomplete profiles:** `missing_fields` lists what is still needed to order. Ordering must refuse to continue while it is not empty.
 - **Distance and ETA:** coordinates use the same format as the restaurants. Without them, the ETA is unknown and must not be guessed. Changing the address does not change the coordinates, so clients must send both.
+
+## Evaluation users
+
+`POST /api/eval/token` creates a user and a complete profile in one transaction and returns a normal access token. The [README](../README.md#evaluation-tokens) describes the contract and the synthetic delivery locations.
+
+- **Same rules as real users:** profiles use the same validation, and tokens use the same signature, expiry and `CurrentUser` check. The MCP server can therefore verify both kinds in the same way.
+- **No password login:** the password hash is `NULL`. The email ends in `@eval.invalid`, a reserved domain that signup and login both reject.
+- **Open to anyone:** the contract has no credentials. A token gives access only to the new, empty account, and each address can create 600 in 15 minutes.
+- **No automatic cleanup:** evaluation users stay in the database after their tokens expire.
 
 ## Database health check
 
