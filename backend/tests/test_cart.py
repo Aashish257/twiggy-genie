@@ -1,4 +1,3 @@
-from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
 import pytest
@@ -9,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.cart import MAX_QUANTITY
 from app.db.models import Cart, Dish, Restaurant
-from tests.support import INJECTION, Diner
+from tests.support import INJECTION, Customer, assert_refused, change_catalog, in_parallel
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("saved_catalog")]
 
@@ -23,46 +22,9 @@ EMPTY = {
 }
 
 
-class Customer(Diner):
-    """A user in Pune who sends their own token with each cart request."""
-
-    def send(self, method: str, path: str = "", body: object = None) -> Response:
-        return self._api.request(method, f"/api/cart{path}", json=body, headers=self._headers)
-
-    def add(self, dish_id: str, quantity: int = 1) -> Response:
-        return self.send("POST", "/items", {"dish_id": dish_id, "quantity": quantity})
-
-    def set(self, dish_id: str, quantity: int) -> Response:
-        return self.send("PATCH", f"/items/{dish_id}", {"quantity": quantity})
-
-    def remove(self, dish_id: str) -> Response:
-        return self.send("DELETE", f"/items/{dish_id}")
-
-    def clear(self) -> Response:
-        return self.send("DELETE")
-
-    def cart(self) -> dict:
-        response = self.send("GET")
-        assert response.status_code == 200
-        return response.json()
-
-    def quantities(self) -> dict[str, int]:
-        return {item["dish_id"]: item["quantity"] for item in self.cart()["items"]}
-
-
 @pytest.fixture
 def alice(api: TestClient) -> Customer:
     return Customer(api)
-
-
-def assert_refused(response: Response, status: int, code: str) -> None:
-    assert (response.status_code, response.json()["code"]) == (status, code), response.text
-
-
-def change_catalog(api: TestClient, statement: object) -> None:
-    with Session(api.app.state.db_engine) as session:
-        session.execute(statement)
-        session.commit()
 
 
 # Contract and lifecycle
@@ -386,12 +348,6 @@ def test_users_have_separate_carts(api: TestClient, alice: Customer) -> None:
 
     assert alice.quantities() == {"D9001": 2}
     assert alice.cart()["version"] == 1
-
-
-def in_parallel(actions: list) -> list[Response]:
-    with ThreadPoolExecutor(len(actions)) as pool:
-        futures = [pool.submit(action) for action in actions]
-        return [future.result() for future in futures]
 
 
 def statuses(responses: list[Response]) -> list[int]:

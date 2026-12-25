@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Any
 
 from sqlalchemy import (
     ARRAY,
@@ -28,6 +28,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -57,19 +58,11 @@ class Allergen(StrEnum):
 
 
 class OrderStatus(StrEnum):
-    PENDING_CONFIRMATION = "pending_confirmation"
-    CONFIRMED = "confirmed"
+    PLACED = "placed"
     PREPARING = "preparing"
     OUT_FOR_DELIVERY = "out_for_delivery"
     DELIVERED = "delivered"
     CANCELLED = "cancelled"
-
-
-class ConfirmationStatus(StrEnum):
-    PENDING = "pending"
-    CONFIRMED = "confirmed"
-    REJECTED = "rejected"
-    EXPIRED = "expired"
 
 
 def _enum(enum: type[StrEnum]) -> Enum:
@@ -290,18 +283,32 @@ class CartItem(Base):
 
 
 class Order(Base):
-    """An order from one restaurant. It cannot progress without a confirmation time."""
+    """A confirmed order from one restaurant.
+
+    The details are copies, so later changes to the profile or the catalog do not alter
+    them. A trigger in the migrations rejects updates to everything except the status.
+    """
 
     __tablename__ = "orders"
     __table_args__ = (
+        # No order can exist without a confirmation by the same user for the same amount.
+        ForeignKeyConstraint(
+            ["confirmation_id", "user_id", "total_amount"],
+            [
+                "order_confirmations.id",
+                "order_confirmations.user_id",
+                "order_confirmations.amount",
+            ],
+            name="fk_orders_confirmation",
+        ),
         _one_of("status", OrderStatus),
         _positive_money("total_amount"),
+        _not_blank("delivery_address"),
+        CheckConstraint("delivery_latitude BETWEEN -90 AND 90", name="delivery_latitude_range"),
         CheckConstraint(
-            "CASE status WHEN 'pending_confirmation' THEN confirmed_at IS NULL "
-            "WHEN 'cancelled' THEN true ELSE confirmed_at IS NOT NULL END",
-            name="confirmed_before_progress",
+            "delivery_longitude BETWEEN -180 AND 180", name="delivery_longitude_range"
         ),
-        UniqueConstraint("user_id", "id"),
+        CheckConstraint("eta_minutes > 0", name="eta_minutes_positive"),
         UniqueConstraint("restaurant_id", "id"),
         Index("ix_orders_user_id_created_at", "user_id", "created_at"),
     )
@@ -309,14 +316,21 @@ class Order(Base):
     id: Mapped[UuidKey]
     # No cascade: a user with orders cannot be deleted by accident.
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    # Unique, so a confirmation can never place two orders.
+    confirmation_id: Mapped[uuid.UUID] = mapped_column(unique=True)
     restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
+    restaurant_name: Mapped[str] = mapped_column(String(200))
     status: Mapped[OrderStatus] = mapped_column(
         _enum(OrderStatus),
-        default=OrderStatus.PENDING_CONFIRMATION,
-        server_default=OrderStatus.PENDING_CONFIRMATION.value,
+        default=OrderStatus.PLACED,
+        server_default=OrderStatus.PLACED.value,
     )
     total_amount: Mapped[Money]
-    confirmed_at: Mapped[Timestamp | None]
+    delivery_address: Mapped[str] = mapped_column(String(300))
+    delivery_city: Mapped[str] = mapped_column(String(100))
+    delivery_latitude: Mapped[float] = mapped_column(Double)
+    delivery_longitude: Mapped[float] = mapped_column(Double)
+    eta_minutes: Mapped[int]
     created_at: Mapped[CreatedAt]
     updated_at: Mapped[UpdatedAt]
 
@@ -352,46 +366,41 @@ class OrderItem(Base):
 
 
 class OrderConfirmation(Base):
-    """A request for the order's owner to approve an exact amount before it expires."""
+    """A preview that its user can approve once, within five minutes.
+
+    An expensive order needs two confirmations, and the second refers to the first.
+    """
 
     __tablename__ = "order_confirmations"
     __table_args__ = (
+        UniqueConstraint("id", "user_id", "amount"),
         ForeignKeyConstraint(
-            ["order_id", "user_id"],
-            ["orders.id", "orders.user_id"],
-            name="fk_order_confirmations_order_owner",
+            ["first_confirmation_id", "user_id", "amount"],
+            [
+                "order_confirmations.id",
+                "order_confirmations.user_id",
+                "order_confirmations.amount",
+            ],
+            name="fk_order_confirmations_first",
         ),
-        _one_of("status", ConfirmationStatus),
         _positive_money("amount"),
-        CheckConstraint("expires_at > created_at", name="expires_after_creation"),
-        # PostgreSQL accepts 'infinity' as a timestamp, which would never expire.
-        CheckConstraint("expires_at < 'infinity'", name="expires_eventually"),
-        CheckConstraint("resolved_at >= created_at", name="resolved_after_creation"),
         CheckConstraint(
-            "(status = 'pending') = (resolved_at IS NULL)", name="resolved_unless_pending"
+            "expires_at > created_at AND expires_at <= created_at + interval '5 minutes'",
+            name="expires_within_5_minutes",
         ),
-        CheckConstraint(
-            "status <> 'confirmed' OR resolved_at < expires_at", name="confirmed_before_expiry"
-        ),
-        Index("ix_order_confirmations_order_id", "order_id"),
-        # An order can be confirmed more than once, but only one request may be open.
-        Index(
-            "uq_order_confirmations_one_pending",
-            "order_id",
-            unique=True,
-            postgresql_where=text("status = 'pending'"),
-        ),
+        CheckConstraint("used_at >= created_at AND used_at < expires_at", name="used_in_time"),
     )
 
     id: Mapped[UuidKey]
-    order_id: Mapped[uuid.UUID]
-    user_id: Mapped[uuid.UUID]
-    amount: Mapped[Money]
-    status: Mapped[ConfirmationStatus] = mapped_column(
-        _enum(ConfirmationStatus),
-        default=ConfirmationStatus.PENDING,
-        server_default=ConfirmationStatus.PENDING.value,
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
+    first_confirmation_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
+    cart_version: Mapped[int]
+    amount: Mapped[Money]
+    eta_minutes: Mapped[int]
+    # The restaurant, items, prices, delivery location, diet and allergens that were shown.
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_at: Mapped[CreatedAt]
     expires_at: Mapped[Timestamp]
-    resolved_at: Mapped[Timestamp | None]
+    used_at: Mapped[Timestamp | None]

@@ -1,25 +1,9 @@
 """Constraint tests. They use SQL directly to prove that PostgreSQL enforces each rule."""
 
-from datetime import UTC, datetime, timedelta
-from decimal import Decimal
-
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
-
-from app.db.models import (
-    Cart,
-    CartItem,
-    Diet,
-    Dish,
-    Order,
-    OrderConfirmation,
-    OrderItem,
-    OrderStatus,
-    Profile,
-    User,
-)
 
 pytestmark = pytest.mark.integration
 
@@ -27,6 +11,8 @@ ALICE = "00000000-0000-0000-0000-00000000000a"
 BOB = "00000000-0000-0000-0000-00000000000b"
 CART = "00000000-0000-0000-0000-0000000000c1"
 ORDER = "00000000-0000-0000-0000-0000000000d1"
+USED = "00000000-0000-0000-0000-0000000000e1"  # The confirmation that placed ORDER.
+UNUSED = "00000000-0000-0000-0000-0000000000e2"
 
 RESTAURANT = "INSERT INTO restaurants VALUES ('{id}', 'Name', 'Pune', 'Thai', '', {lat}, 73, {rating}, '{hours}', true, {band})"
 DISH = "INSERT INTO dishes VALUES ('{id}', '{restaurant}', '{name}', '{veg}', {jain}, {spice}, {allergens}, {price}, 10, 4.5)"
@@ -49,10 +35,21 @@ def profile(columns: str, values: str) -> str:
     return f"INSERT INTO profiles (user_id, {columns}) VALUES ('{BOB}', {values})"
 
 
-def order(columns: str, values: str) -> str:
-    return (
-        f"INSERT INTO orders (user_id, restaurant_id, {columns}) VALUES ('{ALICE}', 'R901', {values})"
-    )
+def order(**changes: str) -> str:
+    """An order for the second confirmation in the db fixture, which has none yet."""
+    values = {
+        "user_id": f"'{ALICE}'",
+        "confirmation_id": f"'{UNUSED}'",
+        "restaurant_id": "'R901'",
+        "restaurant_name": "'Restaurant'",
+        "total_amount": "100",
+        "delivery_address": "'12 MG Road'",
+        "delivery_city": "'Pune'",
+        "delivery_latitude": "18.5",
+        "delivery_longitude": "73.8",
+        "eta_minutes": "30",
+    } | changes
+    return f"INSERT INTO orders ({', '.join(values)}) VALUES ({', '.join(values.values())})"
 
 
 def order_item(dish_id: str = "D9001", restaurant_id: str = "R901", price: str = "1", qty: int = 1) -> str:
@@ -67,17 +64,22 @@ def cart_item(dish_id: str = "D9001", restaurant_id: str = "R901", qty: int = 1)
 
 
 def confirmation(
-    user: str = ALICE, status: str = "pending", expires: str = "5 min", resolved: str = "NULL"
+    user: str = ALICE,
+    amount: str = "100",
+    expires: str = "now() + interval '5 min'",
+    used: str = "NULL",
+    first: str = "NULL",
 ) -> str:
     return (
-        "INSERT INTO order_confirmations (order_id, user_id, amount, status, expires_at, resolved_at) "
-        f"VALUES ('{ORDER}', '{user}', 100, '{status}', now() + interval '{expires}', {resolved})"
+        "INSERT INTO order_confirmations (user_id, first_confirmation_id, cart_version, amount,"
+        " eta_minutes, snapshot, expires_at, used_at) "
+        f"VALUES ('{user}', {first}, 1, {amount}, 30, '{{}}', {expires}, {used})"
     )
 
 
 @pytest.fixture
 def db(session: Session) -> Session:
-    """Two users, two restaurants with a dish each, and Alice's cart and unconfirmed order."""
+    """Two users, two restaurants with a dish each, and Alice's cart, confirmations and order."""
     for statement in (
         f"INSERT INTO users (id, email) VALUES ('{ALICE}', 'alice@example.com'), ('{BOB}', 'bob@example.com')",
         restaurant(id="R901"),
@@ -85,7 +87,10 @@ def db(session: Session) -> Session:
         dish(id="D9001", restaurant="R901"),
         dish(id="D9002", restaurant="R902"),
         f"INSERT INTO carts (id, user_id, restaurant_id) VALUES ('{CART}', '{ALICE}', 'R901')",
-        f"INSERT INTO orders (id, user_id, restaurant_id, total_amount) VALUES ('{ORDER}', '{ALICE}', 'R901', 100)",
+        confirmation().replace("(user_id", "(id, user_id").replace("VALUES (", f"VALUES ('{USED}', "),
+        confirmation().replace("(user_id", "(id, user_id").replace("VALUES (", f"VALUES ('{UNUSED}', "),
+        f"UPDATE order_confirmations SET used_at = now() WHERE id = '{USED}'",
+        order(id=f"'{ORDER}'", confirmation_id=f"'{USED}'"),
     ):
         session.execute(text(statement))
     return session
@@ -106,11 +111,16 @@ def db(session: Session) -> Session:
         restaurant(),
         cart_item(),
         order_item(),
-        order("total_amount, status, confirmed_at", "1, 'confirmed', now()"),
-        order("total_amount, status", "1, 'cancelled'"),
+        *(
+            order(status=f"'{status}'")
+            for status in ("placed", "preparing", "out_for_delivery", "delivered", "cancelled")
+        ),
         confirmation(),
-        confirmation(status="confirmed", resolved="now() + interval '4 min'"),
-        confirmation(status="expired", resolved="now() + interval '6 min'"),
+        confirmation(used="now() + interval '4 min'"),
+        confirmation(first=f"'{USED}'"),
+        # The status is the only part of an order that changes.
+        f"UPDATE orders SET status = 'preparing', updated_at = now() WHERE id = '{ORDER}'",
+        f"UPDATE order_confirmations SET used_at = now() WHERE id = '{UNUSED}'",
     ],
 )
 def test_valid_rows_are_accepted(db: Session, statement: str) -> None:
@@ -156,32 +166,54 @@ def test_valid_rows_are_accepted(db: Session, statement: str) -> None:
         ("ck_cart_items_quantity_positive", cart_item(qty=0)),
         ("fk_cart_items_dish", cart_item(dish_id="D9002")),
         ("fk_cart_items_cart", cart_item(dish_id="D9002", restaurant_id="R902")),
-        ("ck_orders_status_valid", order("total_amount, status, confirmed_at", "1, 'lost', now()")),
-        ("ck_orders_total_amount_positive", order("total_amount", "-1")),
+        ("ck_orders_status_valid", order(status="'pending_confirmation'")),
+        ("ck_orders_total_amount_positive", order(total_amount="-1")),
+        ("ck_orders_delivery_address_not_blank", order(delivery_address="' '")),
+        ("ck_orders_delivery_latitude_range", order(delivery_latitude="91")),
+        ("ck_orders_delivery_longitude_range", order(delivery_longitude="'NaN'")),
+        ("ck_orders_eta_minutes_positive", order(eta_minutes="0")),
+        ("fk_orders_confirmation", order(confirmation_id="gen_random_uuid()")),
+        ("fk_orders_confirmation", order(user_id=f"'{BOB}'")),
+        ("fk_orders_confirmation", order(total_amount="99")),
+        ("uq_orders_confirmation_id", order(confirmation_id=f"'{USED}'")),
         *(
-            ("ck_orders_confirmed_before_progress", order("total_amount, status", f"1, '{status}'"))
-            for status in ("confirmed", "preparing", "out_for_delivery", "delivered")
+            ("orders_keep_details", f"UPDATE orders SET {change}")
+            for change in (
+                "total_amount = 1",
+                "delivery_address = 'Elsewhere'",
+                "restaurant_name = 'Other'",
+                f"user_id = '{BOB}'",
+                "created_at = now() - interval '1 day'",
+            )
         ),
-        ("ck_orders_confirmed_before_progress", order("total_amount, confirmed_at", "1, now()")),
         ("ck_order_items_unit_price_positive", order_item(price="0")),
         ("ck_order_items_quantity_positive", order_item(qty=0)),
         ("fk_order_items_dish", order_item(dish_id="D9002")),
         ("fk_order_items_order", order_item(dish_id="D9002", restaurant_id="R902")),
-        ("fk_order_confirmations_order_owner", confirmation(user=BOB)),
-        ("ck_order_confirmations_expires_after_creation", confirmation(expires="0")),
+        ("ck_order_confirmations_amount_positive", confirmation(amount="0")),
+        ("ck_order_confirmations_expires_within_5_minutes", confirmation(expires="now()")),
+        ("ck_order_confirmations_expires_within_5_minutes", confirmation(expires="'infinity'")),
         (
-            "ck_order_confirmations_expires_eventually",
-            confirmation().replace("now() + interval '5 min'", "'infinity'"),
+            "ck_order_confirmations_expires_within_5_minutes",
+            confirmation(expires="now() + interval '301 sec'"),
         ),
-        (
-            "ck_order_confirmations_resolved_after_creation",
-            confirmation(status="confirmed", resolved="now() - interval '1 day'"),
+        ("ck_order_confirmations_used_in_time", confirmation(used="now() - interval '1 sec'")),
+        ("ck_order_confirmations_used_in_time", confirmation(used="now() + interval '5 min'")),
+        ("fk_order_confirmations_first", confirmation(user=BOB, first=f"'{USED}'")),
+        ("fk_order_confirmations_first", confirmation(amount="99", first=f"'{USED}'")),
+        *(
+            (
+                "order_confirmations_keep_details",
+                f"UPDATE order_confirmations SET {change} WHERE id = '{UNUSED}'",
+            )
+            for change in ("cart_version = 2", "snapshot = '[]'", "expires_at = created_at + interval '1 s'")
         ),
-        ("ck_order_confirmations_resolved_unless_pending", confirmation(status="confirmed")),
-        ("ck_order_confirmations_resolved_unless_pending", confirmation(resolved="now()")),
-        (
-            "ck_order_confirmations_confirmed_before_expiry",
-            confirmation(status="confirmed", resolved="now() + interval '5 min'"),
+        *(
+            (
+                "order_confirmations_use_once",
+                f"UPDATE order_confirmations SET used_at = {value} WHERE id = '{USED}'",
+            )
+            for value in ("NULL", "now() + interval '1 min'")
         ),
         ("fk_orders_user_id_users", f"DELETE FROM users WHERE id = '{ALICE}'"),
     ],
@@ -198,7 +230,7 @@ def test_invalid_rows_are_rejected(db: Session, constraint: str, statement: str)
     [
         ("pk_cart_items", cart_item()),
         ("pk_order_items", order_item()),
-        ("uq_order_confirmations_one_pending", confirmation()),
+        ("uq_order_confirmations_first_confirmation_id", confirmation(first=f"'{USED}'")),
         ("pk_profiles", profile("diet", "'veg'")),
     ],
 )
@@ -210,40 +242,10 @@ def test_duplicates_are_rejected(db: Session, constraint: str, statement: str) -
     assert error.value.orig.diag.constraint_name == constraint
 
 
-def test_order_keeps_its_prices_when_the_menu_changes(db: Session) -> None:
-    dish = db.get_one(Dish, "D9001")
-    user = User(email="carol@example.com")
-    db.add(user)
-    db.flush()
-    db.add(Profile(user_id=user.id, diet=Diet.EGGETARIAN, allergens=["peanut"]))
-    db.add(
-        Cart(
-            user_id=user.id, restaurant_id="R901", items=[CartItem(dish_id="D9001", quantity=3)]
-        )
-    )
-    order = Order(
-        user_id=user.id,
-        restaurant_id="R901",
-        total_amount=dish.price * 3,
-        items=[OrderItem(dish_id=dish.id, dish_name=dish.name, unit_price=dish.price, quantity=3)],
-    )
-    db.add(order)
-    db.flush()
-    db.add(
-        OrderConfirmation(
-            order_id=order.id,
-            user_id=user.id,
-            amount=order.total_amount,
-            expires_at=datetime.now(UTC) + timedelta(minutes=5),
-        )
-    )
+@pytest.mark.parametrize("change", ["unit_price = 2", "quantity = 9", "dish_name = 'Other'"])
+def test_order_items_cannot_be_changed(db: Session, change: str) -> None:
+    db.execute(text(order_item()))
+    with pytest.raises(DBAPIError) as error:
+        db.execute(text(f"UPDATE order_items SET {change}"))
 
-    dish.price = Decimal("999.99")
-    dish.name = "Renamed"
-    db.commit()
-    db.expire_all()
-
-    item = db.scalars(select(OrderItem).where(OrderItem.order_id == order.id)).one()
-    assert (item.dish_name, item.unit_price) == ("Dish", Decimal("100.50"))
-    assert order.total_amount == Decimal("301.50")
-    assert order.status is OrderStatus.PENDING_CONFIRMATION
+    assert error.value.orig.diag.constraint_name == "order_items_keep"

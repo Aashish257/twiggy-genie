@@ -170,7 +170,10 @@ def test_unstated_restrictions_block_the_search(diner: Diner, missing: str) -> N
         diner.get("/R901/menu", diet="veg", allergens="dairy"),
     ):
         assert response.status_code == 409
-        assert response.json() == {"detail": f"Complete your profile first. Missing: {missing}"}
+        assert response.json() == {
+            "detail": f"Complete your profile first. Missing: {missing}",
+            "code": "profile_incomplete",
+        }
 
 
 def test_new_user_without_a_profile_cannot_search(api: TestClient) -> None:
@@ -419,4 +422,7 @@ def test_a_city_is_needed_from_the_filter_or_the_profile(diner: Diner) -> None:
     response = diner.get()
 
     assert response.status_code == 409
-    assert response.json() == {"detail": "Complete your profile first. Missing: city"}
+    assert response.json() == {
+        "detail": "Complete your profile first. Missing: city",
+        "code": "profile_incomplete",
+    }

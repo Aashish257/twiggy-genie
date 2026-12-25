@@ -6,8 +6,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import cart
 from app.api.dependencies import CurrentUser, forbid_caching
-from app.cart import MAX_QUANTITY, CartView, Code
+from app.cart import MAX_QUANTITY, CartView
 from app.db.session import SessionDep
+from app.refusals import Code
 
 router = APIRouter(
     prefix="/cart",

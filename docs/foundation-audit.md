@@ -41,12 +41,12 @@ Audited on 2026-12-24 in a fresh copy of the project, set up by following the RE
 The database cannot enforce these rules on its own. The application must:
 
 1. **Authenticate users.** Done: signup, login, evaluation tokens and the `CurrentUser` dependency. Take the user ID from the session, never from request data or the model.
-2. **Limit every cart and order query to the signed-in user.** Done for carts.
-3. **Confirm orders in one transaction:** lock the order, check that the confirmation is pending, unexpired and for the order's current total, then update both rows. Use the database clock for all confirmation times.
-4. **Calculate totals on the server** from database prices, using `Decimal`. The database does not check that the total equals the sum of the items.
-5. **Treat order items as fixed** once created, and enforce the order status sequence.
-6. **Refuse orders** from closed restaurants, and check diet and allergens in code.
+2. **Limit every cart and order query to the signed-in user.** Done for carts and orders.
+3. **Confirm orders in one transaction**, using the database clock for all confirmation times. Done. A confirmation now comes before its order. See [Orders](architecture.md#orders).
+4. **Calculate totals on the server** from database prices, using `Decimal`. Done. The database does not check that the total equals the sum of the items.
+5. **Treat order items as fixed** once created. Done. The order status sequence is still to be enforced.
+6. **Refuse orders** from closed restaurants, and check diet and allergens in code. Done.
 7. **Set time limits** on database work in request handlers.
-8. **Store a delivery address** with each order. Profiles have one, but an order needs its own copy, because the profile can change later.
+8. **Store a delivery address** with each order. Profiles have one, but an order needs its own copy, because the profile can change later. Done.
 9. **Keep restaurant and dish text as data.** Eight descriptions contain prompt injections.
 10. **Use new migrations** for schema changes once the first one has been applied to a database that matters.

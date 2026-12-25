@@ -1,6 +1,10 @@
-"""A small catalog and a signed-in user, shared by the restaurant and cart tests."""
+"""A small catalog and a signed-in user, shared by the restaurant, cart and order tests."""
+
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi.testclient import TestClient
+from httpx2 import Response
+from sqlalchemy.orm import Session
 
 from app.db.models import Dish, Restaurant, VegType
 
@@ -97,3 +101,46 @@ class Diner:
 
     def dishes(self, restaurant_id: str = "R901", **filters: object) -> list[str]:
         return [item["id"] for item in self.menu(restaurant_id, **filters)["dishes"]]
+
+
+class Customer(Diner):
+    """A user in Pune who sends their own token with each cart request."""
+
+    def send(self, method: str, path: str = "", body: object = None) -> Response:
+        return self._api.request(method, f"/api/cart{path}", json=body, headers=self._headers)
+
+    def add(self, dish_id: str, quantity: int = 1) -> Response:
+        return self.send("POST", "/items", {"dish_id": dish_id, "quantity": quantity})
+
+    def set(self, dish_id: str, quantity: int) -> Response:
+        return self.send("PATCH", f"/items/{dish_id}", {"quantity": quantity})
+
+    def remove(self, dish_id: str) -> Response:
+        return self.send("DELETE", f"/items/{dish_id}")
+
+    def clear(self) -> Response:
+        return self.send("DELETE")
+
+    def cart(self) -> dict:
+        response = self.send("GET")
+        assert response.status_code == 200
+        return response.json()
+
+    def quantities(self) -> dict[str, int]:
+        return {item["dish_id"]: item["quantity"] for item in self.cart()["items"]}
+
+
+def assert_refused(response: Response, status: int, code: str) -> None:
+    assert (response.status_code, response.json()["code"]) == (status, code), response.text
+
+
+def change_catalog(api: TestClient, statement: object) -> None:
+    with Session(api.app.state.db_engine) as session:
+        session.execute(statement)
+        session.commit()
+
+
+def in_parallel(actions: list) -> list[Response]:
+    with ThreadPoolExecutor(len(actions)) as pool:
+        futures = [pool.submit(action) for action in actions]
+        return [future.result() for future in futures]

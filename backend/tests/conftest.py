@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 os.environ["JWT_SECRET"] = "test-only-secret-at-least-32-bytes"
 
 from app.core.config import Settings
-from app.db.models import Cart, Dish, Restaurant, User
+from app.db.models import Cart, Dish, Order, OrderConfirmation, OrderItem, Restaurant, User
 from app.db.session import create_db_engine
 from app.main import create_app
 from tests.support import catalog
@@ -84,7 +84,9 @@ def api(migrated_settings: Settings) -> Iterator[TestClient]:
     with TestClient(app) as client:
         yield client
         with Session(app.state.db_engine) as session:
-            session.execute(delete(User))
+            # Users with orders cannot be deleted, so the orders go first.
+            for model in (OrderItem, Order, OrderConfirmation, User):
+                session.execute(delete(model))
             session.commit()
 
 
@@ -99,6 +101,6 @@ def saved_catalog(api: TestClient) -> Iterator[None]:
         session.commit()
     yield
     with Session(api.app.state.db_engine) as session:
-        for model in (Cart, Dish, Restaurant):
+        for model in (OrderItem, Order, Cart, Dish, Restaurant):
             session.execute(delete(model))
         session.commit()

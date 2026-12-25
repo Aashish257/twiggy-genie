@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 3 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, and carts are in place. Placing orders is not implemented yet.
+> **Status:** Milestone 3 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing orders are in place. Order tracking and the MCP server are not implemented yet.
 
 ## Objectives
 
@@ -103,6 +103,8 @@ Open <http://localhost:5173>. The page shows `Backend: Connected` when it can re
 | `PATCH /api/cart/items/{dish_id}` | Set a quantity: `{"quantity": 3}` | `200` with the cart, `404` or `409`   |
 | `DELETE /api/cart/items/{dish_id}` | Remove a dish      | `200` with the cart, `404` if it is not there               |
 | `DELETE /api/cart`      | Clear the cart                | `200` with the empty cart                                   |
+| `POST /api/orders/preview` | Show what would be ordered | `200` with a `confirmation_id`, or `409`                    |
+| `POST /api/orders`      | Order: `{"confirmation_id": "..."}` | `201` with the order, `202` if a second confirmation is needed, `200` for a repeat, `404` or `409` |
 
 Signup and login take a JSON `email` and `password`. They can also return `422` for invalid input, `429` after too many attempts, or `503` when the server is busy. Send the token to protected endpoints, such as the profile, as `Authorization: Bearer <token>`. They return `401` without a valid one.
 
@@ -172,7 +174,27 @@ Every cart request returns the whole cart at current prices, so there is no need
 - **Budget:** a change that raises the total above the profile's budget is refused. A smaller cart is always accepted.
 - **Problems:** `problems` lists what must be fixed before ordering, for example after a new allergy was added to the profile. Nothing is removed automatically. Removing dishes and clearing the cart always work.
 
-A refused change returns a readable `detail` and a fixed `code`: `dish_not_found`, `not_in_cart`, `dish_not_allowed`, `restaurant_closed`, `different_restaurant`, `quantity_limit` or `over_budget`. An incomplete profile returns `409` with only a `detail`.
+A refused change returns a readable `detail` and a fixed `code`: `dish_not_found`, `not_in_cart`, `dish_not_allowed`, `restaurant_closed`, `different_restaurant`, `quantity_limit` or `over_budget`. An incomplete profile returns `409` with the code `profile_incomplete`.
+
+### Placing an order
+
+1. `POST /api/orders/preview` checks the cart and returns the restaurant, items, total, delivery address, ETA and a `confirmation_id`. Nothing is ordered. Show it to the user.
+2. After the user agrees, send the `confirmation_id` to `POST /api/orders`. It is valid for five minutes.
+3. Read `result`:
+   - `placed`: the response contains the order, and the cart is now empty.
+   - `second_confirmation_required`: the total is above ₹2,000 and **nothing has been ordered**. Ask the user again, then send the new `confirmation.confirmation_id`.
+
+If a response is lost, send the same `confirmation_id` again. It returns the original result and never orders twice.
+
+| Code                     | Status | What to do                                                                        |
+| ------------------------ | ------ | --------------------------------------------------------------------------------- |
+| `confirmation_not_found` | `404`  | Preview the order. Another user's confirmation gives the same answer              |
+| `confirmation_expired`   | `409`  | Preview again                                                                     |
+| `confirmation_stale`     | `409`  | The cart, a price, a name, the address, diet or allergens changed. Preview again and show the user the new details |
+| `cart_empty`             | `409`  | Add a dish                                                                        |
+| `not_deliverable`        | `409`  | The restaurant is in another city or over 30 km away                              |
+
+`dish_not_allowed`, `restaurant_closed`, `over_budget` and `profile_incomplete` also apply, both to the preview and when placing the order.
 
 ## Database
 

@@ -8,13 +8,13 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from enum import StrEnum
 
 from sqlalchemy import delete, null, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db.models import Allergen, Cart, CartItem, Diet, Dish, Profile, Restaurant
+from app.refusals import Code, RefusedError
 from app.safety import (
     ProfileIncompleteError,
     dish_is_allowed,
@@ -24,26 +24,6 @@ from app.safety import (
 
 # Enough for an office lunch, while catching typing mistakes such as 100.
 MAX_QUANTITY = 20
-
-
-class Code(StrEnum):
-    DISH_NOT_FOUND = "dish_not_found"
-    NOT_IN_CART = "not_in_cart"
-    DISH_NOT_ALLOWED = "dish_not_allowed"
-    RESTAURANT_CLOSED = "restaurant_closed"
-    DIFFERENT_RESTAURANT = "different_restaurant"
-    QUANTITY_LIMIT = "quantity_limit"
-    OVER_BUDGET = "over_budget"
-    PROFILE_INCOMPLETE = "profile_incomplete"
-
-
-class CartError(Exception):
-    """The change was refused, and the cart is as it was."""
-
-    def __init__(self, code: Code, message: str) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
 
 
 @dataclass(frozen=True)
@@ -149,14 +129,14 @@ def get_cart(session: Session, user_id: uuid.UUID) -> CartView:
 
 def add_item(session: Session, user_id: uuid.UUID, dish_id: str, quantity: int) -> CartView:
     """Add a dish, on top of any that are already in the cart."""
-    cart = _lock_cart(session, user_id)
+    cart = lock_cart(session, user_id)
     before = get_cart(session, user_id)
     return _set_quantity(session, cart, before, dish_id, before.quantity_of(dish_id) + quantity)
 
 
 def update_item(session: Session, user_id: uuid.UUID, dish_id: str, quantity: int) -> CartView:
     """Replace the quantity of a dish that is in the cart."""
-    cart = _lock_cart(session, user_id)
+    cart = lock_cart(session, user_id)
     before = get_cart(session, user_id)
     _check_in_cart(before, dish_id)
     return _set_quantity(session, cart, before, dish_id, quantity)
@@ -164,7 +144,7 @@ def update_item(session: Session, user_id: uuid.UUID, dish_id: str, quantity: in
 
 def remove_item(session: Session, user_id: uuid.UUID, dish_id: str) -> CartView:
     """Remove a dish. This always works, so that the user can fix any problem."""
-    cart = _lock_cart(session, user_id)
+    cart = lock_cart(session, user_id)
     before = get_cart(session, user_id)
     _check_in_cart(before, dish_id)
     _delete_items(session, cart, [dish_id], is_last=len(before.items) == 1)
@@ -173,14 +153,14 @@ def remove_item(session: Session, user_id: uuid.UUID, dish_id: str) -> CartView:
 
 def clear_cart(session: Session, user_id: uuid.UUID) -> CartView:
     """Remove every dish. The user can then choose another restaurant."""
-    cart = _lock_cart(session, user_id)
+    cart = lock_cart(session, user_id)
     before = get_cart(session, user_id)
     if before.items:
         _delete_items(session, cart, [item.dish_id for item in before.items], is_last=True)
     return get_cart(session, user_id)
 
 
-def _lock_cart(session: Session, user_id: uuid.UUID) -> Cart:
+def lock_cart(session: Session, user_id: uuid.UUID) -> Cart:
     """Return the user's cart, created if needed, and make other changes to it wait."""
     session.execute(
         insert(Cart).values(user_id=user_id).on_conflict_do_nothing(index_elements=[Cart.user_id])
@@ -195,7 +175,7 @@ def _lock_cart(session: Session, user_id: uuid.UUID) -> Cart:
 
 def _check_in_cart(cart: CartView, dish_id: str) -> None:
     if not cart.quantity_of(dish_id):
-        raise CartError(Code.NOT_IN_CART, f"{dish_id} is not in your cart")
+        raise RefusedError(Code.NOT_IN_CART, f"{dish_id} is not in your cart")
 
 
 def _set_quantity(
@@ -215,27 +195,27 @@ def _set_quantity(
         .where(Dish.id == dish_id)
     ).one_or_none()
     if dish is None:
-        raise CartError(Code.DISH_NOT_FOUND, f"{dish_id} does not exist")
+        raise RefusedError(Code.DISH_NOT_FOUND, f"{dish_id} does not exist")
     if not dish.is_allowed:
         message = _why_not_allowed(profile, dish_id, dish.allergens)
-        raise CartError(Code.DISH_NOT_ALLOWED, message)
+        raise RefusedError(Code.DISH_NOT_ALLOWED, message)
     if not dish.is_open:
-        raise CartError(Code.RESTAURANT_CLOSED, f"{dish.restaurant_id} is closed")
+        raise RefusedError(Code.RESTAURANT_CLOSED, f"{dish.restaurant_id} is closed")
     if before.restaurant is not None and before.restaurant.id != dish.restaurant_id:
-        raise CartError(
+        raise RefusedError(
             Code.DIFFERENT_RESTAURANT,
             f"Your cart has dishes from {before.restaurant.id}, and {dish_id} is from"
             f" {dish.restaurant_id}. Clear the cart first",
         )
     if quantity > MAX_QUANTITY:
-        raise CartError(
+        raise RefusedError(
             Code.QUANTITY_LIMIT, f"You can order at most {MAX_QUANTITY} of the same dish"
         )
     old_quantity = before.quantity_of(dish_id)
     total = before.total + dish.price * (quantity - old_quantity)
     # A smaller order is always accepted, even if it is still over a budget that was lowered.
     if profile.budget is not None and total > profile.budget and total > before.total:
-        raise CartError(Code.OVER_BUDGET, _over_budget(total, profile.budget))
+        raise RefusedError(Code.OVER_BUDGET, _over_budget(total, profile.budget))
     if quantity == old_quantity:
         return before
 

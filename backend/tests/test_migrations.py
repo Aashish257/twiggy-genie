@@ -1,7 +1,7 @@
 import pytest
 from alembic import command
 from sqlalchemy import inspect, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.core.config import Settings
 from app.db.models import Base
@@ -78,4 +78,28 @@ def test_extending_profiles_keeps_existing_data_and_does_not_invent_any() -> Non
         # Going back would have to turn "not stated" into "no allergies", so it must fail.
         with pytest.raises(IntegrityError):
             command.downgrade(config, "b9ac9d2b7f34")
+        engine.dispose()
+
+
+def test_confirm_before_ordering_never_deletes_orders() -> None:
+    with temporary_database() as settings:
+        config = alembic_config(settings)
+        command.upgrade(config, "a83d5f20c6e1")  # The schema before the change.
+
+        engine = create_db_engine(settings)
+        with engine.begin() as connection:
+            for statement in (
+                "INSERT INTO users (email) VALUES ('old@example.com')",
+                "INSERT INTO restaurants VALUES"
+                " ('R901', 'Name', 'Pune', 'Thai', '', 18, 73, 4, '10:00-23:00', true, 2)",
+                "INSERT INTO orders (user_id, restaurant_id, total_amount)"
+                " SELECT id, 'R901', 100 FROM users",
+            ):
+                connection.execute(text(statement))
+
+        with pytest.raises(DBAPIError, match="must be empty to migrate"):
+            command.upgrade(config, "head")
+
+        with engine.connect() as connection:
+            assert connection.scalar(text("SELECT total_amount FROM orders")) == 100
         engine.dispose()

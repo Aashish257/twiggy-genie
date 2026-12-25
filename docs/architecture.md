@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, and carts exist. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing orders exist. Everything else below is planned.
 
 ## Components
 
@@ -29,24 +29,26 @@ Status: the frontend, the backend and its PostgreSQL connection are scaffolded w
 | `dishes`              | Dataset ID (`D0001`) | Catalog                                                       |
 | `carts`               | UUID                 | One current cart per user, with a version                     |
 | `cart_items`          | Cart and dish        | Dishes and quantities in a cart                               |
-| `orders`              | UUID                 | Orders and their status                                       |
+| `orders`              | UUID                 | Placed orders, their status and a copy of the delivery details |
 | `order_items`         | Order and dish       | Dishes as ordered, with copies of the name and price          |
-| `order_confirmations` | UUID                 | Requests for a user to approve an exact amount before a time  |
+| `order_confirmations` | UUID                 | Previews that a user can approve once, within five minutes     |
 
 PostgreSQL enforces these rules, so application bugs cannot bypass them:
 
-- **Ownership:** a confirmation must belong to the user who owns the order.
+- **Ownership:** an order's confirmation must belong to the same user and be for the same amount.
 - **One restaurant:** every item in a cart or order must come from that cart's or order's restaurant.
-- **Confirmation:** an order cannot move past `pending_confirmation`, except to `cancelled`, without a confirmation time. A confirmation cannot be accepted at or after its expiry, and an order can have only one open confirmation.
+- **Confirmation:** no order can exist without a confirmation, and a confirmation can place only one order. It lasts at most five minutes, cannot be used after that, and cannot be used again.
+- **Copies stay as they are:** triggers reject changes to an order, except to its status, and to its items and confirmation.
 - **Money:** amounts are `NUMERIC(10, 2)` rupees and must be positive.
 - **Food safety:** diets, dish types and allergens accept only known values, Jain-friendly dishes must be vegetarian, and spice levels run from 0 to 5.
 - **History:** users, restaurants and dishes that appear in orders cannot be deleted.
 
-The application must still enforce the following when ordering is built:
+The database does not enforce the following, so the application must:
 
 - Queries for carts and orders filter by the signed-in user.
-- Order status follows `pending_confirmation`, `confirmed`, `preparing`, `out_for_delivery`, `delivered`. The database does not check the sequence.
-- Setting `confirmed_at` requires an accepted confirmation, and the order total equals the sum of its items.
+- Order status follows `placed`, `preparing`, `out_for_delivery`, `delivered`. Nothing changes the status yet.
+- An order's confirmation has been used, and is the second one if the total is above ₹2,000.
+- The order total equals the sum of its items, and items are not added or deleted later.
 - Closed restaurants do not take orders.
 
 Restaurant descriptions are stored exactly as supplied, including the known prompt injections. They are untrusted data and must never be used as instructions.
@@ -109,8 +111,38 @@ The ETA is `null`, meaning unknown, when the profile has no city or coordinates,
 - **Checks on every addition and update:** the dish exists, suits the stored diet and allergens, its restaurant is open and is the cart's restaurant, the quantity is at most 20, and the total stays within the budget.
 - **Transactions:** each change locks the user's cart row, reads the current state, checks everything and only then writes. Changes to one cart wait for each other, and carts of different users do not.
 - **Prices are not stored in the cart.** Totals use current prices and exact decimals. An order must copy the prices when it is placed.
-- **Version:** `carts.version` goes up whenever the items change and never goes back, not even when the cart is cleared. A confirmation should record the version and the total, and be refused if either has changed. The version alone does not cover price, profile or opening changes.
-- **Later changes:** if the profile, a price or a restaurant changes, the cart reports `problems` and keeps its items. Placing an order must refuse a cart with problems, and must also check that the delivery location is complete and within range.
+- **Version:** `carts.version` goes up whenever the items change and never goes back, not even when the cart is cleared. Confirmations record it, so any change to the cart makes them out of date.
+- **Later changes:** if the profile, a price or a restaurant changes, the cart reports `problems` and keeps its items. A cart with problems cannot be ordered.
+
+## Orders
+
+`app/orders.py` holds the rules and, like the cart, leaves the commit to its caller. The MCP tools can call `preview_order` and `place_order` directly.
+
+```text
+preview ──> confirmation 1 ──(₹2,000 or less)──> order
+                   └──(above ₹2,000)──> confirmation 2 ──> order
+```
+
+- **A confirmation is a record of what was shown:** the user, cart version, total, restaurant, items, prices, delivery location, diet and allergens. Its ID is a random UUID. The server never accepts prices or totals from the client.
+- **Everything is checked again when placing:** first that the confirmation is the user's, unused, unexpired and for the current cart version. Then the order is worked out again from current data, which applies the cart rules, the budget and the delivery range, and must match the record. Any difference is refused, even a lower price. A different ETA alone is accepted.
+- **Expiry** uses the database clock at the moment of checking, not at the start of the transaction, because a request may have waited for a lock.
+
+### Transaction
+
+1. Lock the cart row. Other attempts and cart changes by the user wait.
+2. Check the confirmation. If it was already used, return what it led to.
+3. Lock the profile, dishes and restaurant with `FOR SHARE`. Prices, allergies and opening cannot change until the commit, but other users can order the same dishes.
+4. Work out the order again and compare.
+5. Save the order and its items, mark the confirmation as used and clear the cart.
+6. Commit. A failure at any step undoes all of them, and the confirmation can be tried again.
+
+### High-value orders
+
+Above ₹2,000, the first confirmation returns `second_confirmation_required` with a new ID, valid for another five minutes. Only that ID can place the order, after all the checks have been repeated.
+
+**Contract for the MCP server:** the assistant must show the details and wait for a new message from the user before each confirmation. The server guarantees two separate steps, but it cannot tell whether a person approved them. The MCP server or agent must ensure that both do not happen within one turn.
+
+The profile's budget still applies. An order above it is refused, however often it is confirmed.
 
 ## Evaluation users
 
