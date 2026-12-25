@@ -5,7 +5,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, Field
 
-from app.core.vocabulary import parse_allergen, parse_city
+from app.core.vocabulary import parse_allergen, parse_city, parse_cuisine
 from app.db.models import Allergen
 
 
@@ -19,4 +19,5 @@ AllergenList = Annotated[
     AfterValidator(_sort_unique),
 ]
 CityName = Annotated[str, AfterValidator(parse_city)]
+CuisineName = Annotated[str, AfterValidator(parse_cuisine)]
 Budget = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]

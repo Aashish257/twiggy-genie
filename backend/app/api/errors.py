@@ -3,6 +3,7 @@
 from fastapi import Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from app.catalog import ProfileIncompleteError
 from app.core.passwords import HashingBusyError
 from app.core.rate_limit import RateLimitedError
 
@@ -29,4 +30,13 @@ async def rate_limited_response(request: Request, error: RateLimitedError) -> JS
         {"detail": "Too many attempts. Try again later."},
         status.HTTP_429_TOO_MANY_REQUESTS,
         headers={"Retry-After": str(error.retry_after)},
+    )
+
+
+async def profile_incomplete_response(
+    request: Request, error: ProfileIncompleteError
+) -> JSONResponse:
+    return JSONResponse(
+        {"detail": f"Complete your profile first. Missing: {', '.join(error.missing)}"},
+        status.HTTP_409_CONFLICT,
     )

@@ -21,6 +21,17 @@ class City(StrEnum):
     PUNE = "Pune"
 
 
+class Cuisine(StrEnum):
+    BIRYANI = "Biryani"
+    CHINESE = "Chinese"
+    DESSERTS = "Desserts"
+    HEALTHY = "Healthy"
+    NORTH_INDIAN = "North Indian"
+    SEAFOOD = "Seafood"
+    SOUTH_INDIAN = "South Indian"
+    STREET_FOOD = "Street Food"
+
+
 # Singular and lowercase. Plurals ending in "s" are recognised automatically.
 _ALLERGEN_WORDS = {
     Allergen.DAIRY: ["dairy", "milk", "lactose", "cheese", "paneer", "butter", "ghee", "curd"],
@@ -41,6 +52,7 @@ _CITIES = {city.lower(): city for city in City} | {
     "madras": City.CHENNAI,
     "new delhi": City.DELHI,
 }
+_CUISINES = {cuisine.lower(): cuisine for cuisine in Cuisine}
 
 
 def _simplify(text: str) -> str:
@@ -64,3 +76,10 @@ def parse_city(text: str) -> City:
     if city is None:
         raise ValueError(f"Unsupported city. Supported: {', '.join(City)}")
     return city
+
+
+def parse_cuisine(text: str) -> Cuisine:
+    cuisine = _CUISINES.get(_simplify(text))
+    if cuisine is None:
+        raise ValueError(f"Unsupported cuisine. Supported: {', '.join(Cuisine)}")
+    return cuisine

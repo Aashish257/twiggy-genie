@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 2 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles and evaluation tokens are in place. Ordering features are not implemented yet.
+> **Status:** Milestone 3 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, and restaurant and menu search are in place. Ordering features are not implemented yet.
 
 ## Objectives
 
@@ -96,6 +96,8 @@ Open <http://localhost:5173>. The page shows `Backend: Connected` when it can re
 | `GET /api/profile`      | Read your own profile         | `200`, with `null` for anything not set                     |
 | `PATCH /api/profile`    | Change the fields you send    | `200` with the updated profile, `422` for invalid input     |
 | `POST /api/eval/token`  | Create an evaluation user     | `200` with a token, `422` for invalid input                 |
+| `GET /api/restaurants`  | Find open restaurants with dishes you can eat | `200`, or `409` if the profile is incomplete |
+| `GET /api/restaurants/{id}/menu` | List the dishes you can eat | `200`, or `404` if the restaurant does not exist     |
 
 Signup and login take a JSON `email` and `password`. They can also return `422` for invalid input, `429` after too many attempts, or `503` when the server is busy. Send the token to protected endpoints, such as the profile, as `Authorization: Bearer <token>`. They return `401` without a valid one.
 
@@ -131,6 +133,30 @@ The request has no delivery address, so every evaluation user in a city gets the
 | Hyderabad | 17.3850  | 78.4867   |
 | Mumbai    | 19.0760  | 72.8777   |
 | Pune      | 18.5204  | 73.8567   |
+
+### Searching restaurants and menus
+
+```bash
+curl -G http://localhost:8000/api/restaurants -H "Authorization: Bearer $TOKEN" \
+  -d q=paneer -d max_price=300 -d min_spice=3 -d max_eta_minutes=45 -d sort=eta
+```
+
+Results always respect the diet and allergens in the user's profile. Filters can add restrictions but never remove them.
+
+| Parameter                | Meaning                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------- |
+| `q`                      | Words that must all appear in the dish name, restaurant name or cuisine. Menus search dish names only |
+| `city`, `cuisine`        | Restaurants only. `city` defaults to the profile's city                         |
+| `diet`                   | `veg`, `jain`, `eggetarian` or `nonveg`, in addition to the stored diet         |
+| `allergens`              | Allergens to avoid as well as the stored ones. Repeat it for several            |
+| `max_price`              | Highest dish price in rupees                                                    |
+| `min_rating`             | Lowest rating of the restaurant, or of the dish on a menu                       |
+| `min_spice`, `max_spice` | Spice level from 0 to 5                                                         |
+| `max_eta_minutes`        | Longest delivery time. Excludes unknown delivery times                          |
+| `sort`                   | `rating` (default), `price` or `eta`. Ties are in ID order                      |
+| `limit`, `offset`        | Page size from 1 to 50 (default 25) and the number of results to skip           |
+
+A restaurant is listed only if one of its dishes passes every filter by itself. Unknown parameters return `422`.
 
 ## Database
 

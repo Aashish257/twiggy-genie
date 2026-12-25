@@ -1,6 +1,6 @@
 import pytest
 
-from app.core.vocabulary import City, parse_allergen, parse_city
+from app.core.vocabulary import City, Cuisine, parse_allergen, parse_city, parse_cuisine
 from app.db.models import Allergen
 
 
@@ -61,3 +61,13 @@ def test_cities_are_recognised(text: str, city: City) -> None:
 def test_cities_without_restaurants_are_rejected(text: str) -> None:
     with pytest.raises(ValueError, match="Unsupported city"):
         parse_city(text)
+
+
+@pytest.mark.parametrize("cuisine", list(Cuisine))
+def test_cuisines_are_recognised_in_any_case(cuisine: Cuisine) -> None:
+    assert parse_cuisine(f" {cuisine.upper()} ") is cuisine
+
+
+def test_unknown_cuisines_are_rejected() -> None:
+    with pytest.raises(ValueError, match="Unsupported cuisine"):
+        parse_cuisine("Italian")

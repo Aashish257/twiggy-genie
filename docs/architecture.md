@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles and evaluation tokens exist. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, and restaurant and menu search exist. Everything else below is planned.
 
 ## Components
 
@@ -82,6 +82,25 @@ Endpoints require a signed-in user by declaring a `CurrentUser` parameter. It ch
 - **Unknown input is rejected:** this covers unsupported allergens, the ambiguous "nuts" and misspelled field names. Ignoring them would make users believe that they are protected.
 - **Incomplete profiles:** `missing_fields` lists what is still needed to order. Ordering must refuse to continue while it is not empty.
 - **Distance and ETA:** coordinates use the same format as the restaurants. Without them, the ETA is unknown and must not be guessed. Changing the address does not change the coordinates, so clients must send both.
+
+## Restaurant and menu search
+
+The rules are in `app/catalog.py`, not in the HTTP routes, so that the MCP tools can use the same functions.
+
+- **Safety first:** the diet and allergens stored in the profile are read on every search and combined with the requested ones. A dish must suit every diet and contain none of the allergens. Responses list the restrictions that were applied.
+- **Diets:** `veg` allows vegetarian dishes, `jain` only those marked Jain-friendly, `eggetarian` vegetarian and egg dishes, and `nonveg` everything.
+- **Not stated:** without a stored diet and allergen list, searches return `409`. Sending them as filters is not enough.
+- **Closed restaurants** are left out of searches, and their menus are empty. This uses the dataset's `is_open` flag. `open_hours` is returned for information but not compared with the time.
+- **Untrusted text:** restaurant descriptions are neither returned nor searched, because some contain instructions aimed at an AI assistant. Names come from the same dataset and must also be treated as data.
+- **Order:** results are sorted by rating, price or ETA and then by ID, so pages do not repeat or skip results while the catalog stays the same.
+
+### Delivery time
+
+`ETA = prep_minutes + ceil(distance_km × 1.3 ÷ 20 × 60)`
+
+`distance_km` is the straight line (haversine) from the restaurant to the profile's coordinates. The rest is assumed: roads are 1.3 times longer than the straight line, and a scooter averages 20 km/h in the city. Traffic, weather, time of day and the wait for a courier are ignored. The constants are in `app/delivery.py`.
+
+The ETA is `null`, meaning unknown, when the profile has no city or coordinates, when the restaurant is in another city, or when the distance is over 30 km. The last two also cover a city that does not match its coordinates.
 
 ## Evaluation users
 
