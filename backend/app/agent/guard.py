@@ -1,17 +1,20 @@
 """Rules that hold whatever the model decides. The model only suggests tool calls."""
 
 import json
+from dataclasses import replace
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.agent.conversation import Conversation
-from app.agent.tools import ToolResult, refusal
+from app.agent.tools import McpTools, ToolResult, refusal, to_json
 from app.llm.types import ToolCall
 from app.refusals import Code
 
-# Until code can check that the user approved an order, no order is placed at all.
+# Only code calls this, after the user has approved. The model is never offered it.
 BLOCKED_TOOLS = frozenset({"place_order"})
 FILTERED_TOOLS = frozenset({"search_restaurants", "get_menu"})
 MAX_TOOL_CALLS = 12
+MENU_PAGE = 50
 
 
 class Guard:
@@ -29,8 +32,8 @@ class Guard:
         self._count += 1
         if call.name in BLOCKED_TOOLS:
             return refusal(
-                Code.ORDERING_DISABLED,
-                "Genie cannot place orders yet. Nothing was ordered. Tell the user so",
+                Code.APPROVAL_REQUIRED,
+                "Only the user can approve an order. Nothing was ordered. Use preview_order",
             )
         if self._count > MAX_TOOL_CALLS:
             return refusal(Code.TOO_MANY_CALLS, "Stop using tools, and answer the user now")
@@ -51,21 +54,31 @@ class Guard:
         return None
 
     def complete_arguments(self, call: ToolCall) -> dict[str, Any]:
-        """Add the restrictions from earlier in the conversation, if the model left them out."""
+        """Add the limits from earlier in the conversation, if the model left them out."""
         arguments = dict(call.arguments)
         if call.name not in FILTERED_TOOLS:
             return arguments
+        conversation = self._conversation
         given = arguments.get("allergens") or []
-        if self._conversation.allergens and isinstance(given, list):
-            arguments["allergens"] = [*given, *sorted(self._conversation.allergens - {*given})]
-        if self._conversation.diet and not arguments.get("diet"):
-            arguments["diet"] = self._conversation.diet
+        if conversation.allergens and isinstance(given, list):
+            arguments["allergens"] = [*given, *sorted(conversation.allergens - {*given})]
+        if conversation.diet and not arguments.get("diet"):
+            arguments["diet"] = conversation.diet
+        prices = [conversation.max_total, conversation.max_price, arguments.get("max_price")]
+        try:
+            prices = [Decimal(str(price)) for price in prices if price is not None]
+        except InvalidOperation:
+            return arguments  # The MCP server will refuse it.
+        if prices:
+            arguments["max_price"] = str(min(prices))
         return arguments
 
-    def record(self, call: ToolCall, arguments: dict[str, Any], result: ToolResult) -> None:
-        """Remember what a call that ran has shown or changed."""
+    def record(
+        self, call: ToolCall, arguments: dict[str, Any], result: ToolResult
+    ) -> ToolResult:
+        """Remember what a call that ran has shown or changed. Return what the model gets."""
         if result.data is None:
-            return
+            return result
         if call.name in self._changing:
             self._changes_done.add(_key(call))
             self._reads_done.clear()  # They may give another answer now.
@@ -75,6 +88,12 @@ class Guard:
             self._remember_restrictions(arguments, result.data)
         if call.name == "get_menu":
             self._conversation.seen_dishes |= {dish["id"] for dish in result.data["dishes"]}
+        limit = self._conversation.max_total
+        if call.name in ("add_to_cart", "view_cart") and limit is not None:
+            if Decimal(result.data["total"]) > limit:
+                note = f"Above the user's limit of {limit} rupees. Tell them. It cannot be ordered"
+                return replace(result, text=to_json({"warning": note, **json.loads(result.text)}))
+        return result
 
     def _remember_restrictions(self, arguments: dict[str, Any], data: dict[str, Any]) -> None:
         conversation = self._conversation
@@ -85,6 +104,55 @@ class Guard:
         conversation.diet = arguments.get("diet") or conversation.diet
         if before != (conversation.allergens, conversation.diet):
             conversation.seen_dishes.clear()  # They were shown under weaker restrictions.
+
+
+async def find_conflict(
+    conversation: Conversation, preview: dict[str, Any], tools: McpTools
+) -> ToolResult | None:
+    """Return a refusal if the previewed order breaks a limit from this conversation.
+
+    The MCP server has already checked the limits in the profile.
+    """
+    total, limit = Decimal(preview["total"]), conversation.max_total
+    if limit is not None and total > limit:
+        return refusal(
+            Code.OVER_BUDGET,
+            f"The total of {total} rupees is above the {limit} rupees that the user allowed."
+            " Ask whether to change the cart or the limit",
+        )
+    limit = conversation.max_price
+    if limit is not None:
+        if names := [i["name"] for i in preview["items"] if Decimal(i["unit_price"]) > limit]:
+            return refusal(
+                Code.OVER_BUDGET,
+                f"Above the user's limit of {limit} rupees for one dish: {', '.join(names)}",
+            )
+    if not conversation.allergens and conversation.diet is None:
+        return None
+
+    # The cart can hold dishes from before the user mentioned an allergy. Whatever the menu
+    # leaves out under today's restrictions must not be ordered.
+    arguments = {
+        "restaurant_id": preview["restaurant"]["id"],
+        "allergens": sorted(conversation.allergens),
+        "diet": conversation.diet,
+        "limit": MENU_PAGE,
+    }
+    allowed: set[str] = set()
+    offset, count = 0, 1
+    while offset < count:
+        menu = await tools.call("get_menu", {**arguments, "offset": offset})
+        if menu.data is None:
+            return menu  # Not checked, so not allowed.
+        allowed |= {dish["id"] for dish in menu.data["dishes"]}
+        offset, count = offset + MENU_PAGE, menu.data["total"]
+    if names := [item["name"] for item in preview["items"] if item["dish_id"] not in allowed]:
+        return refusal(
+            Code.DISH_NOT_ALLOWED,
+            "These dishes conflict with an allergy or diet that the user mentioned:"
+            f" {', '.join(names)}. Ask whether to remove or replace them",
+        )
+    return None
 
 
 def _key(call: ToolCall) -> str:

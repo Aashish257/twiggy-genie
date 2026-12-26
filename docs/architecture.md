@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, placing, tracking and cancelling orders, and an authenticated MCP server with tools for search, menus, the cart and orders, a client for language models, and an assistant that cannot place orders yet exist. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, placing, tracking and cancelling orders, and an authenticated MCP server with tools for search, menus, the cart and orders, a client for language models, and an assistant that orders after the user approves exist. Everything else below is planned.
 
 ## Components
 
@@ -218,9 +218,12 @@ message ──> model ──> tool calls? ──no──> reply
 ```
 
 - **The model suggests and code decides.** `Guard` checks every tool call. The prompt is only advice, because a model can ignore it.
-- **No orders:** `place_order` is not offered to the model, the LLM client drops answers that ask for it anyway, and `Guard` refuses it. This stays until code can check that the user approved.
+- **Approval:** the model can only start a question. A successful `preview_order` or a request to cancel ends the turn, and code writes the question from the tool result. Code reads the next message: "yes" acts without a model call, "no" and any other message drop the question, and a vague answer is asked again. Every word must be known, so "yes, but make it three" is not a yes. The question is kept in the user's conversation on the server.
+- **Order rules stay in the order service:** it refuses an approval if the cart, a price or the address changed, asks again above ₹2,000, and uses each confirmation once. After a lost answer, a second "yes" therefore cannot order twice. Cancelling checks the owner and the status when asking and again when acting.
 - **Known dishes only:** a dish can be added only after a menu showed it in the same conversation. This stops invented IDs.
-- **Allergies and diets** that the model sends as filters are added to every later search. A new one also makes earlier menus invalid. Allergies cannot be removed within a conversation.
+- **Limits from the conversation:** code reads budgets and allergies from the user's own words, and remembers the allergies and diets that the model sends as filters. They are added to every search. Before asking for approval, code checks the total, the prices and, with a fresh menu, the allergies and diet. If that check fails, nothing is offered. Allergies cannot be removed within a conversation.
+- **Verified replies:** a reply with a price, time or order status that nobody stated is not shown. The model gets one more try, and then the user gets a fixed text.
+- **Private data:** the model never gets the delivery address or the confirmation ID.
 - **Repeats:** an identical call is refused within one message, so that a confused model cannot add a dish twice.
 - **Limits:** 8 model calls, 12 tool calls and 90 seconds for one message. Stopping gives a fixed text, not another model call. Tool calls in the last allowed answer are not run, because no model could report them.
 - **Unknown outcomes:** if the connection breaks or time runs out during a tool call, the history says that it may have worked.
@@ -231,9 +234,10 @@ message ──> model ──> tool calls? ──no──> reply
 Known limits:
 
 - Conversations are in memory. They are lost on restart and not shared between server processes.
-- Code does not check what the reply claims. `tools` in the response and the cart itself show what really happened.
-- Price limits and other wishes from the conversation depend on the model. Only the profile's budget is enforced.
-- `cancel_order` depends on the prompt to ask the user first.
+- The check of the reply compares numbers, not meaning. It cannot notice a real price on the wrong dish.
+- Spending limits and allergies are read from clear phrases only. Other wishes, such as spice level, depend on the model.
+- Allergies that the catalog does not record, such as sesame, cannot be checked. Genie is told to say so, but not if a known allergy is named in the same phrase.
+- Approval words are English and a few Hindi ones. The fixed texts are only in English.
 
 ## Evaluation users
 

@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 5 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. AI assistants can do all of this through the eight tools of the MCP server, from search to cancelling an order. Genie, the assistant, understands requests in plain language and fills the cart, but cannot place orders yet.
+> **Status:** Milestone 5 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. AI assistants can do all of this through the eight tools of the MCP server, from search to cancelling an order. Genie, the assistant, understands requests in plain language and fills the cart. It places and cancels orders after the user approves.
 
 ## Objectives
 
@@ -321,10 +321,10 @@ curl -X POST http://localhost:8000/api/chat -H "Authorization: Bearer $TOKEN" \
 
 ```json
 {"conversation_id": "7f43...", "status": "answered", "reply": "I have added Jeera Rice...",
- "tools": [{"name": "search_restaurants", "code": null}], "model_calls": 4, "retry_after": null}
+ "tools": [{"name": "search_restaurants", "code": null}], "model_calls": 4, "retry_after": null, "awaiting": null}
 ```
 
-To continue, send the `conversation_id` with the next message, such as "Make it two". The server keeps the history. **Genie cannot place orders yet.**
+To continue, send the `conversation_id` with the next message, such as "Make it two". The server keeps the history. **Genie orders or cancels only after you say "yes" in a new message.** `awaiting` in the response is `order`, `cancellation` or `null`, and says what a "yes" would approve. Above ₹2,000, Genie asks twice. "OK" is not enough, and any other message drops the question.
 
 | `status`            | Meaning                                                                          |
 | ------------------- | -------------------------------------------------------------------------------- |
@@ -332,13 +332,14 @@ To continue, send the `conversation_id` with the next message, such as "Make it 
 | `step_limit`, `timed_out` | It took too many steps or too long. The cart may have changed               |
 | `model_unavailable` | No language model answered. `retry_after` can say how many seconds to wait       |
 | `tools_unavailable` | The MCP server cannot be reached. Check `AGENT_MCP_URL`                          |
+| `unverified`        | The model twice stated a price, time or order status that no tool returned       |
 
 - `tools` lists what Genie really did. A `code` says why a tool did not work.
 - A message has 1 to 1,000 characters. Each user can send 60 in 15 minutes, and each address 600.
 - `404` means that the conversation does not exist, and `409` that it is still being answered or has reached 30 messages.
 - Conversations are forgotten after two hours without a message, and when the backend restarts.
 
-With a real model in `.env` and the backend running on port 8000, this has a short conversation and checks the cart after each step. It uses about 10 model calls:
+With a real model in `.env` and the backend running on port 8000, this has a short conversation and checks the cart and orders. One test user places an order and cancels it again. It uses about 12 model calls:
 
 ```bash
 cd backend && .venv/bin/python -m app.agent.smoke

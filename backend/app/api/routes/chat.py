@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from app.agent.approval import Action
 from app.agent.genie import Status
 from app.api.dependencies import (
     AccessToken,
@@ -43,6 +44,7 @@ class ChatResponse(BaseModel):
     conversation_id: uuid.UUID
     status: Status
     reply: str
+    awaiting: Action | None  # What a "yes" in the next message would approve.
     tools: list[ToolUseResponse]
     model_calls: int
     retry_after: int | None
@@ -78,6 +80,7 @@ async def chat(
         conversation_id=conversation.id,
         status=turn.status,
         reply=turn.text,
+        awaiting=conversation.pending.action if conversation.pending else None,
         tools=[ToolUseResponse(name=use.name, code=use.code) for use in turn.tools],
         model_calls=turn.model_calls,
         retry_after=turn.retry_after,

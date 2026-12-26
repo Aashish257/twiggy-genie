@@ -1,6 +1,14 @@
-"""The agent loop: ask the model, run the tools that it asks for, and repeat."""
+"""The agent loop: ask the model, run the tools that it asks for, and repeat.
+
+The model cannot order or cancel. It can only start a question to the user. The next message
+from the user answers it, and code reads that answer:
+
+    preview_order ──> pending order ────────"yes"──> place_order (again above ₹2,000)
+    cancel_order ───> pending cancellation ─"yes"──> cancel_order
+"""
 
 import asyncio
+import json
 import logging
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -8,8 +16,11 @@ from enum import StrEnum
 
 import httpx2
 
+from app.agent import summaries
+from app.agent.approval import Action, Answer, Pending, read_answer
 from app.agent.conversation import Conversation
-from app.agent.guard import BLOCKED_TOOLS, Guard
+from app.agent.grounding import unsupported_claims
+from app.agent.guard import BLOCKED_TOOLS, Guard, find_conflict
 from app.agent.tools import McpTools, ToolResult, ToolsUnavailableError, connect_tools, refusal
 from app.core.config import Settings
 from app.llm.client import LlmClient, NoAnswerError
@@ -35,16 +46,20 @@ and in the user's language. Prices are in rupees.
   leave the cart as it is.
 - If a tool refuses, explain the reason simply and offer one alternative.
 - Never tell the user internal IDs or codes.
-- You cannot place orders yet, whatever the instructions below say about place_order. If the user
-  wants to order, show the preview once and say that ordering is not available yet. Do not
-  preview after other changes. Never say that something was ordered.
+- You cannot place or cancel an order, whatever the instructions below say. When the user wants
+  to order what is in the cart, call preview_order. When they want to cancel an order, find it
+  with track_order, then call cancel_order. The app then asks the user to confirm. Do not ask
+  for confirmation yourself, and do not call preview_order after other changes.
 
 """
 
-NOT_RUN = refusal(Code.TOOL_NOT_RUN, "This did not run, because time or steps ran out").text
+NOT_RUN = refusal(Code.TOOL_NOT_RUN, "This did not run, because the turn ended").text
 UNKNOWN = refusal(
     Code.TOOL_FAILED, "Interrupted. It may have worked, so check before trying again"
 ).text
+WAITING = refusal(
+    Code.APPROVAL_REQUIRED, "Not done yet. The app has asked the user to confirm"
+)
 
 
 class Status(StrEnum):
@@ -53,6 +68,7 @@ class Status(StrEnum):
     TIMED_OUT = "timed_out"
     MODEL_UNAVAILABLE = "model_unavailable"
     TOOLS_UNAVAILABLE = "tools_unavailable"
+    UNVERIFIED = "unverified"
 
 
 # These are fixed texts, so they need no model and cannot claim anything untrue.
@@ -62,6 +78,8 @@ STOPPED = {
     Status.TIMED_OUT: f"That took too long, so I stopped. {_MAYBE_CHANGED}",
     Status.MODEL_UNAVAILABLE: f"I can't think right now. Try again soon. {_MAYBE_CHANGED}",
     Status.TOOLS_UNAVAILABLE: "I can't reach the restaurants right now. Try again soon.",
+    Status.UNVERIFIED: "I could not verify my answer, so I will not guess. Ask me to show the"
+    " menu, your cart or your order.",
 }
 
 
@@ -109,12 +127,33 @@ class Genie:
         """
         conversation.start_turn(text)
         turn = Turn()
+        pending = conversation.pending
+        said = Answer.OTHER if pending is None else read_answer(text, pending.action)
+        if said is Answer.UNCLEAR:
+            _say(conversation, turn, summaries.UNCLEAR)
+            return turn
+        if said is Answer.NO:
+            conversation.pending = None
+            unknown = pending.may_have_happened
+            declined = summaries.DECLINED_UNKNOWN if unknown else summaries.DECLINED[pending.action]
+            _say(conversation, turn, declined)
+            return turn
+        if said is Answer.OTHER:
+            # A later "yes" could answer something else, so the question must be asked again.
+            conversation.pending = None
+            conversation.remember_limits(text)
+
+        is_connected = False
         try:
             async with (
                 asyncio.timeout(self._turn_seconds),
                 connect_tools(self._mcp_url, token, self._mcp_transport) as tools,
             ):
-                await self._run_loop(conversation, tools, turn)
+                is_connected = True
+                if said is Answer.YES:
+                    await _carry_out(pending, conversation, tools, turn)
+                else:
+                    await self._run_loop(conversation, tools, turn)
         except TimeoutError:
             turn.status = Status.TIMED_OUT
         except ToolsUnavailableError as error:
@@ -122,9 +161,11 @@ class Genie:
             turn.status = Status.TOOLS_UNAVAILABLE
         finally:
             conversation.close_open_calls(UNKNOWN)
-        if turn.status is not Status.ANSWERED:
-            turn.text = STOPPED[turn.status]
-            conversation.messages.append(Message(Role.ASSISTANT, turn.text))
+        if turn.status is Status.TIMED_OUT and said is Answer.YES and is_connected:
+            pending.may_have_happened = True
+            _say(conversation, turn, summaries.UNKNOWN[pending.action])
+        elif turn.status is not Status.ANSWERED:
+            _say(conversation, turn, STOPPED[turn.status])
         logger.info(
             "Turn %s: %d model calls, tools %s, %d tokens, about $%s",
             turn.status,
@@ -136,11 +177,15 @@ class Genie:
         return turn
 
     async def _run_loop(self, conversation: Conversation, tools: McpTools, turn: Turn) -> None:
-        system = Message(Role.SYSTEM, PROMPT + tools.instructions)
+        rules = PROMPT + tools.instructions
+        correction = ""
         offered = [tool for tool in tools.all if tool.name not in BLOCKED_TOOLS]
         guard = Guard(conversation, tools.changing)
         while turn.model_calls < self._max_model_calls:
             turn.model_calls += 1
+            system = Message(
+                Role.SYSTEM, f"{rules}\n{conversation.describe_limits()}{correction}"
+            )
             try:
                 reply = await self._llm.complete([system, *conversation.messages], offered)
             except NoAnswerError as error:
@@ -148,27 +193,125 @@ class Genie:
                 turn.retry_after = error.retry_after
                 return
             turn.count(reply)
-            conversation.messages.append(reply.message)
             if not reply.message.tool_calls:
-                turn.text = reply.message.content
-                return
+                claims = unsupported_claims(
+                    reply.message.content,
+                    conversation.messages,
+                    order_was_read=ToolUse("track_order", None) in turn.tools,
+                )
+                if not claims:
+                    turn.text = reply.message.content
+                    conversation.messages.append(reply.message)
+                    return
+                logger.warning("The answer has %d unsupported claims", len(claims))
+                if correction:
+                    turn.status = Status.UNVERIFIED
+                    return
+                correction = (
+                    "Your last answer was not shown to the user, because no tool returned"
+                    f" this: {', '.join(claims)}. Use a tool, or answer without it.\n"
+                )
+                continue
+            conversation.messages.append(reply.message)
             if turn.model_calls == self._max_model_calls:
                 break  # Nobody could tell the user what these calls did.
             for call in reply.message.tool_calls:
-                result = await _run_tool(call, tools, guard)
+                result = await _run_tool(call, conversation, tools, guard)
                 turn.tools.append(ToolUse(call.name, result.code))
                 conversation.messages.append(
                     Message(Role.TOOL, result.text, tool_call_id=call.id)
                 )
+                if conversation.pending is not None:
+                    # The turn ends here, so that approving needs a new message.
+                    conversation.close_open_calls(NOT_RUN)
+                    _ask(conversation, turn)
+                    return
         conversation.close_open_calls(NOT_RUN)
         turn.status = Status.STEP_LIMIT
 
 
-async def _run_tool(call: ToolCall, tools: McpTools, guard: Guard) -> ToolResult:
+async def _run_tool(
+    call: ToolCall, conversation: Conversation, tools: McpTools, guard: Guard
+) -> ToolResult:
     refused = guard.check(call)
     if refused is not None:
         return refused
+    if call.name == "cancel_order":
+        return await _prepare_cancellation(call, conversation, tools)
     arguments = guard.complete_arguments(call)
-    result = await tools.call(call.name, arguments)
-    guard.record(call, arguments, result)
+    result = guard.record(call, arguments, await tools.call(call.name, arguments))
+    if call.name == "preview_order" and result.data is not None:
+        conflict = await find_conflict(conversation, result.data, tools)
+        if conflict is not None:
+            return conflict
+        conversation.pending = Pending(Action.ORDER, result.data)
     return result
+
+
+async def _prepare_cancellation(
+    call: ToolCall, conversation: Conversation, tools: McpTools
+) -> ToolResult:
+    """Look the order up instead of cancelling it, and let the user decide."""
+    order_id = call.arguments.get("order_id")
+    if not order_id:
+        return refusal(Code.INVALID_ARGUMENTS, "Find the order with track_order first")
+    # The MCP server finds only orders of this user.
+    found = await tools.call("track_order", {"order_id": order_id})
+    if found.data is None:
+        return found
+    if not found.data["can_cancel"]:
+        return refusal(
+            Code.ORDER_NOT_CANCELLABLE,
+            f"This order can no longer be cancelled. Its status is {found.data['status']}",
+        )
+    conversation.pending = Pending(Action.CANCELLATION, found.data)
+    return WAITING
+
+
+async def _carry_out(
+    pending: Pending, conversation: Conversation, tools: McpTools, turn: Turn
+) -> None:
+    """Do what the user has approved. No model is involved."""
+    if pending.action is Action.CANCELLATION and pending.is_expired:
+        conversation.pending = None
+        _say(conversation, turn, "That was too long ago, so I did not cancel. Ask me again.")
+        return
+    if pending.action is Action.ORDER:
+        name = "place_order"
+        arguments = {"confirmation_id": pending.details["confirmation_id"]}
+    else:
+        name, arguments = "cancel_order", {"order_id": pending.details["id"]}
+    result = await tools.call(name, arguments)
+    turn.tools.append(ToolUse(name, result.code))
+    if result.code == Code.TOOL_FAILED:
+        # Keep the question. Both tools can be repeated without doing anything twice.
+        pending.may_have_happened = True
+        _say(conversation, turn, summaries.UNKNOWN[pending.action])
+        return
+
+    conversation.pending = None
+    if result.data is None:
+        nothing = "ordered" if pending.action is Action.ORDER else "cancelled"
+        _say(
+            conversation, turn, f"Nothing was {nothing}. {json.loads(result.text)['message']}."
+        )
+    elif pending.action is Action.CANCELLATION:
+        _say(conversation, turn, summaries.cancelled(result.data))
+    elif result.data["result"] == "placed":
+        _say(conversation, turn, summaries.ordered(result.data["order"]))
+    else:
+        conversation.pending = Pending(Action.ORDER, result.data["confirmation"])
+        _ask(conversation, turn)
+
+
+def _ask(conversation: Conversation, turn: Turn) -> None:
+    question = summaries.ask(conversation.pending)
+    _say(conversation, turn, question, summaries.ask(conversation.pending, with_address=False))
+
+
+def _say(
+    conversation: Conversation, turn: Turn, text: str, for_model: str | None = None
+) -> None:
+    """Answer with a text from code. The history keeps the version for the model."""
+    turn.text = text
+    conversation.messages.append(Message(Role.ASSISTANT, for_model or text))

@@ -108,7 +108,6 @@ def test_ordering_over_several_messages(api: TestClient) -> None:
         uses("add_to_cart", action="remove", dish_id="D9004"),
         says("I replaced the noodles with Plain Rice."),
         uses("preview_order"),
-        says("That is ₹100. Ordering is not available yet."),
     )
     user = Chat(api, model)
 
@@ -126,7 +125,7 @@ def test_ordering_over_several_messages(api: TestClient) -> None:
     assert user.quantities() == {"D9004": 2}
     user.say("Actually, rice instead")
     assert user.quantities() == {"D9001": 1}
-    user.say("Order it")
+    assert user.say("Order it")["awaiting"] == "order"
     assert user.orders() == []
 
     last = model.requests[-1]
@@ -397,10 +396,12 @@ def test_the_smoke_test_passes_for_good_answers_only(api: TestClient) -> None:
         says("I added Plain Rice for ₹100."),
         add("D9001", action="set", quantity=2),
         says("Now there are two."),
-        says("Ordering is not available yet."),
+        uses("preview_order"),
     ]
     user = Chat(api, MockProvider(*good))
-    have_conversation(api, "Pune")
+    # Every check until the cancellation, for which the default answer is not good enough.
+    with pytest.raises(CheckFailedError, match="a question before cancelling"):
+        have_conversation(api, "Pune")
 
     # Genie says that there are two, but has not changed the cart.
     user.use_models(MockProvider(*good[:4], *good[5:]))

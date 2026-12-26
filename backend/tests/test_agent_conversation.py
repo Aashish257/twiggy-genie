@@ -1,6 +1,7 @@
 """Conversation history and the rules for tool calls. All offline."""
 
 import uuid
+from decimal import Decimal
 
 import pytest
 
@@ -164,7 +165,7 @@ class Turn:
 def test_orders_are_never_placed() -> None:
     turn = Turn(Conversation(ASHA))
 
-    assert turn.call("place_order", confirmation_id=str(uuid.uuid4())) == "ordering_disabled"
+    assert turn.call("place_order", confirmation_id=str(uuid.uuid4())) == "approval_required"
 
 
 def test_only_dishes_from_a_menu_can_be_added() -> None:
@@ -198,6 +199,48 @@ def test_restrictions_stay_for_the_whole_conversation() -> None:
     assert later.call("view_cart") == {}
     # The MCP server must see wrong arguments, to refuse them.
     assert later.call("search_restaurants", allergens="egg")["allergens"] == "egg"
+
+
+def test_spending_limits_stay_and_only_the_user_changes_them() -> None:
+    conversation = Conversation(ASHA)
+    conversation.remember_limits("Dinner under 500, max 200 per dish")
+    turn = Turn(conversation)
+
+    # The model can ask for less, but not for more.
+    assert turn.call("search_restaurants")["max_price"] == "200"
+    assert turn.call("search_restaurants", max_price=150)["max_price"] == "150"
+    assert turn.call("search_restaurants", max_price=900)["max_price"] == "200"
+    assert turn.call("search_restaurants", max_price="cheap")["max_price"] == "cheap"
+
+    conversation.remember_limits("What about rice?")
+    assert (conversation.max_total, conversation.max_price) == (500, 200)
+    conversation.remember_limits("My budget is 700 now")
+    assert (conversation.max_total, conversation.max_price) == (700, 200)
+    conversation.remember_limits("Forget the budget")
+    assert (conversation.max_total, conversation.max_price) == (None, None)
+
+
+def test_an_allergy_in_the_users_words_makes_earlier_menus_invalid() -> None:
+    conversation = Conversation(ASHA)
+    Turn(conversation).menu("D1")
+
+    conversation.remember_limits("I am allergic to soy")
+
+    assert Turn(conversation).call("add_to_cart", dish_id="D1") == "dish_not_seen"
+    assert Turn(conversation).call("search_restaurants") == {"allergens": ["soy"]}
+    assert "No soy." in conversation.describe_limits()
+
+
+def test_the_model_is_told_when_the_cart_is_above_the_limit() -> None:
+    conversation = Conversation(ASHA, max_total=Decimal(300))
+    guard = Guard(conversation, CHANGING)
+    call = ToolCall("1", "view_cart", {})
+
+    def shown(total: str) -> str:
+        return guard.record(call, {}, ToolResult('{"items":[]}', data={"total": total})).text
+
+    assert shown("300.00") == '{"items":[]}'
+    assert "Above the user's limit of 300 rupees" in shown("300.01")
 
 
 def test_exact_repeats_are_refused_within_a_turn() -> None:

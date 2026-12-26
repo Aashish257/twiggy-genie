@@ -6,7 +6,10 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from decimal import Decimal
 
+from app.agent.approval import Pending
+from app.agent.limits import read_limits
 from app.llm.types import Message, Role
 from app.refusals import Code, RefusedError
 
@@ -26,8 +29,14 @@ class Conversation:
     # Restrictions that the user mentioned here, in addition to the profile.
     allergens: set[str] = field(default_factory=set)
     diet: str | None = None
+    has_unknown_allergy: bool = False
+    # Spending limits that the user stated here, in rupees.
+    max_total: Decimal | None = None
+    max_price: Decimal | None = None
     # The dishes that a menu showed under these restrictions.
     seen_dishes: set[str] = field(default_factory=set)
+    # What the user's next message can approve.
+    pending: Pending | None = None
     is_busy: bool = False
     last_used: float = 0
 
@@ -39,6 +48,40 @@ class Conversation:
             )
         self._forget_old_results()
         self.messages.append(Message(Role.USER, text))
+
+    def remember_limits(self, text: str) -> None:
+        """Apply the limits and allergies in a message from the user."""
+        stated = read_limits(text)
+        if stated.removes_limits:
+            self.max_total = self.max_price = None
+        self.max_total = stated.max_total or self.max_total
+        self.max_price = stated.max_price or self.max_price
+        self.has_unknown_allergy = self.has_unknown_allergy or stated.has_unknown_allergy
+        if not stated.allergens <= self.allergens:
+            self.allergens |= stated.allergens
+            self.seen_dishes.clear()  # They were shown under weaker restrictions.
+
+    def describe_limits(self) -> str:
+        """For the model, so that it does not suggest what the code would refuse."""
+        limits = []
+        if self.max_total is not None:
+            limits.append(f"- The whole order costs at most {self.max_total} rupees.")
+        if self.max_price is not None:
+            limits.append(f"- One dish costs at most {self.max_price} rupees.")
+        if self.allergens:
+            limits.append(f"- No {', '.join(sorted(self.allergens))}.")
+        if self.diet:
+            limits.append(f"- Diet: {self.diet}.")
+        text = ""
+        if limits:
+            text = "The user set these limits in this conversation, and code enforces them:\n"
+            text += "\n".join(limits) + "\n"
+        if self.has_unknown_allergy:
+            text += (
+                "The user has an allergy that the menus do not record. Say clearly that you"
+                " cannot check for it.\n"
+            )
+        return text
 
     def close_open_calls(self, result: str) -> None:
         """Answer the tool calls that were never answered. Models refuse a history with any."""

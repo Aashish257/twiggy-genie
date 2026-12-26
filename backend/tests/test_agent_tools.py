@@ -71,7 +71,10 @@ def test_all_eight_tools_run_as_the_user(api: TestClient) -> None:
     cancelled = run(api, order, user.token)
 
     assert cancelled.code is None and cancelled.data["status"] == "cancelled"
-    assert json.loads(cancelled.text) == cancelled.data
+    # The model gets everything but the address.
+    shown = json.loads(cancelled.text)
+    assert shown == {key: value for key, value in cancelled.data.items() if key != "delivery"}
+    assert "address" in cancelled.data["delivery"]
     assert user.cart()["items"] == []
 
 

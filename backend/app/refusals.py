@@ -31,7 +31,7 @@ class Code(StrEnum):
     CONVERSATION_NOT_FOUND = "conversation_not_found"
     CONVERSATION_BUSY = "conversation_busy"
     CONVERSATION_FULL = "conversation_full"
-    ORDERING_DISABLED = "ordering_disabled"
+    APPROVAL_REQUIRED = "approval_required"
     DISH_NOT_SEEN = "dish_not_seen"
     REPEATED_CALL = "repeated_call"
     TOO_MANY_CALLS = "too_many_calls"

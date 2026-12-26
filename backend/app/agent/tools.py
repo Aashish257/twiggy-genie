@@ -18,15 +18,31 @@ from app.refusals import Code
 logger = logging.getLogger(__name__)
 
 
+# The model does not need these, so they are not sent to its provider.
+_PRIVATE = frozenset({"delivery", "confirmation_id", "expires_at"})
+
+
 class ToolsUnavailableError(Exception):
     """The MCP server cannot be reached, or does not accept the token."""
 
 
 @dataclass(frozen=True)
 class ToolResult:
-    text: str  # JSON, for the model.
+    text: str  # JSON, for the model. Without private data.
     code: str | None = None  # Why it did not work, or None if it did.
-    data: dict[str, Any] | None = None  # The same as text, if it worked.
+    data: dict[str, Any] | None = None  # The whole result, if it worked. Only for code.
+
+
+def to_json(data: Any) -> str:
+    return json.dumps(data, separators=(",", ":"))
+
+
+def _without_private(data: Any) -> Any:
+    if isinstance(data, dict):
+        return {k: _without_private(value) for k, value in data.items() if k not in _PRIVATE}
+    if isinstance(data, list):
+        return [_without_private(item) for item in data]
+    return data
 
 
 def refusal(code: Code, message: str) -> ToolResult:
@@ -57,7 +73,7 @@ class McpTools:
             return _failed()
         if not result.is_error:
             data = result.structured_content
-            return ToolResult(json.dumps(data, separators=(",", ":")), data=data)
+            return ToolResult(to_json(_without_private(data)), data=data)
         text = result.content[0].text
         try:
             return ToolResult(text, json.loads(text)["code"])
