@@ -1,12 +1,14 @@
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any, Self
 
-from fastapi import APIRouter, HTTPException, Path, Query, status
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import AfterValidator, BaseModel, ConfigDict
+from sqlalchemy import Row
 
 from app import catalog
 from app.api.dependencies import CurrentUser
-from app.catalog import MenuFilters, RestaurantFilters
+from app.api.fields import RestaurantId
+from app.catalog import MenuFilters, Page, RestaurantFilters
 from app.db.models import Allergen, Diet, VegType
 from app.db.session import SessionDep
 
@@ -76,10 +78,31 @@ class PageResponse(BaseModel):
 class RestaurantPage(PageResponse):
     restaurants: list[RestaurantResult]
 
+    @classmethod
+    def build(cls, page: Page, filters: RestaurantFilters) -> Self:
+        return cls(
+            restrictions=RestrictionsResponse.model_validate(page.restrictions),
+            total=page.total,
+            limit=filters.limit,
+            offset=filters.offset,
+            restaurants=[RestaurantResult.model_validate(row) for row in page.rows],
+        )
+
 
 class MenuPage(PageResponse):
     restaurant: MenuRestaurant
     dishes: list[DishResult]
+
+    @classmethod
+    def build(cls, restaurant: Row[Any], page: Page, filters: MenuFilters) -> Self:
+        return cls(
+            restaurant=MenuRestaurant.model_validate(restaurant),
+            restrictions=RestrictionsResponse.model_validate(page.restrictions),
+            total=page.total,
+            limit=filters.limit,
+            offset=filters.offset,
+            dishes=[DishResult.model_validate(row) for row in page.rows],
+        )
 
 
 @router.get("")
@@ -87,13 +110,7 @@ def search_restaurants(
     filters: Annotated[RestaurantFilters, Query()], user: CurrentUser, session: SessionDep
 ) -> RestaurantPage:
     page = catalog.search_restaurants(session, user.id, filters)
-    return RestaurantPage(
-        restrictions=RestrictionsResponse.model_validate(page.restrictions),
-        total=page.total,
-        limit=filters.limit,
-        offset=filters.offset,
-        restaurants=[RestaurantResult.model_validate(row) for row in page.rows],
-    )
+    return RestaurantPage.build(page, filters)
 
 
 @router.get(
@@ -101,7 +118,7 @@ def search_restaurants(
     responses={status.HTTP_404_NOT_FOUND: {"description": "Restaurant not found"}},
 )
 def get_menu(
-    restaurant_id: Annotated[str, Path(pattern="^R[0-9]{3}$")],
+    restaurant_id: RestaurantId,
     filters: Annotated[MenuFilters, Query()],
     user: CurrentUser,
     session: SessionDep,
@@ -109,12 +126,4 @@ def get_menu(
     result = catalog.get_menu(session, user.id, restaurant_id, filters)
     if result is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Restaurant not found")
-    restaurant, page = result
-    return MenuPage(
-        restaurant=MenuRestaurant.model_validate(restaurant),
-        restrictions=RestrictionsResponse.model_validate(page.restrictions),
-        total=page.total,
-        limit=filters.limit,
-        offset=filters.offset,
-        dishes=[DishResult.model_validate(row) for row in page.rows],
-    )
+    return MenuPage.build(*result, filters)

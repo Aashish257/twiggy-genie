@@ -6,8 +6,10 @@ from enum import StrEnum
 class Code(StrEnum):
     """Fixed names that programs can act on. The message beside them is for people."""
 
+    INVALID_ARGUMENTS = "invalid_arguments"
     PROFILE_INCOMPLETE = "profile_incomplete"
 
+    RESTAURANT_NOT_FOUND = "restaurant_not_found"
     DISH_NOT_FOUND = "dish_not_found"
     NOT_IN_CART = "not_in_cart"
     DISH_NOT_ALLOWED = "dish_not_allowed"

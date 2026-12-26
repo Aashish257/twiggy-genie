@@ -19,6 +19,7 @@ from app.core.rate_limit import RateLimitedError, RateLimiter
 from app.db.health import DatabaseProbe
 from app.db.session import create_db_engine
 from app.mcp_server import MCP_PATH, create_mcp_app, create_mcp_server
+from app.mcp_tools import register_tools
 from app.refusals import RefusedError
 from app.safety import ProfileIncompleteError
 from app.simulator import OrderSimulator
@@ -65,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(api_router)
 
     app.state.mcp_server = create_mcp_server(app.state.db_engine, settings)
+    register_tools(app.state.mcp_server, app.state.db_engine)
     # One exact path. Mounting at "/" would also take over the API's 404 responses.
     app.add_route(MCP_PATH, create_mcp_app(app.state.mcp_server, settings))
     return app

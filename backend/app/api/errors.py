@@ -38,10 +38,7 @@ async def profile_incomplete_response(
     request: Request, error: ProfileIncompleteError
 ) -> JSONResponse:
     return JSONResponse(
-        {
-            "detail": f"Complete your profile first. Missing: {', '.join(error.missing)}",
-            "code": Code.PROFILE_INCOMPLETE,
-        },
+        {"detail": str(error), "code": Code.PROFILE_INCOMPLETE},
         status.HTTP_409_CONFLICT,
     )
 

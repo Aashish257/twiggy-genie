@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 4 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. The MCP server accepts authenticated connections but has no tools yet.
+> **Status:** Milestone 4 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. AI assistants can search restaurants, read menus and edit the cart through the MCP server. It has no order tools yet.
 
 ## Objectives
 
@@ -210,7 +210,18 @@ An order goes through `placed`, `accepted`, `preparing`, `out_for_delivery` and 
 
 ### Connecting an MCP client
 
-AI assistants connect to `http://localhost:8000/mcp` with the Streamable HTTP transport. Every request needs the same `Authorization: Bearer <token>` header as the REST API, from a login or from `POST /api/eval/token`. The server has no tools yet, so the list is empty:
+AI assistants connect to `http://localhost:8000/mcp` with the Streamable HTTP transport. Every request needs the same `Authorization: Bearer <token>` header as the REST API, from a login or from `POST /api/eval/token`. The server offers these tools:
+
+| Tool                 | What it does                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------------- |
+| `search_restaurants` | Finds open restaurants with the same filters as `GET /api/restaurants`                    |
+| `get_menu`           | Lists the dishes of one restaurant that the user can safely eat                           |
+| `add_to_cart`        | Changes the cart. `action` is `add` (default), `set`, `remove` or `clear`                 |
+| `view_cart`          | Shows the cart with current prices, the total, the budget and any problems                |
+
+A refused call has `isError: true` and a `code` and `message`, such as `over_budget`. The codes are the same as in the REST API, plus `invalid_arguments` and `restaurant_not_found`.
+
+This example lists the tools and adds a dish:
 
 ```bash
 cd backend
@@ -225,7 +236,9 @@ async def main():
     async with httpx2.AsyncClient(headers=headers) as http:
         transport = streamable_http_client("http://localhost:8000/mcp", http_client=http)
         async with Client(transport) as client:
-            print((await client.list_tools()).tools)
+            print([tool.name for tool in (await client.list_tools()).tools])
+            result = await client.call_tool("add_to_cart", {"dish_id": "D0001"})
+            print(result.structured_content)
 
 asyncio.run(main())
 EOF

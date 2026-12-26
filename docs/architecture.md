@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, placing, tracking and cancelling orders, and an authenticated MCP server without tools exist. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, placing, tracking and cancelling orders, and an authenticated MCP server with tools for search, menus and the cart exist. Everything else below is planned.
 
 ## Components
 
@@ -164,7 +164,7 @@ The triggers protect against mistakes in the application. The database role that
 
 ## MCP server
 
-`app/mcp_server.py` uses the official Python MCP SDK and serves Streamable HTTP at `/mcp`, inside the same FastAPI application as the REST API. It has no tools yet. They will call the same service functions as the REST routes.
+`app/mcp_server.py` uses the official Python MCP SDK and serves Streamable HTTP at `/mcp`, inside the same FastAPI application as the REST API. Its tools are in `app/mcp_tools.py`. There are none for orders yet.
 
 - **Stateless:** each request is complete by itself. There are no sessions, so any server process can answer and no identity is kept between requests. Responses are plain JSON.
 - **Authentication:** FastAPI dependencies do not run for `/mcp`. The SDK calls `BearerTokenVerifier` for every request instead, which accepts exactly the tokens that the REST API accepts, from logins and from `/api/eval/token`.
@@ -172,6 +172,16 @@ The triggers protect against mistakes in the application. The database role that
 - **No OAuth discovery:** clients must be given a token. The server does not publish where to get one, because the REST API is not an OAuth server.
 - **Hostnames:** `/mcp` answers only to the names in `MCP_ALLOWED_HOSTS`, and to browsers only from `CORS_ORIGINS`. This stops DNS rebinding, in which a website points its own domain at a local server.
 - **Startup:** FastAPI does not run the startup code of a nested application, so `lifespan` in `app/main.py` starts the MCP session manager.
+
+### Tools
+
+`search_restaurants`, `get_menu`, `add_to_cart` and `view_cart` contain no business rules. Each opens a database session, calls the same service function as the REST route, commits if it changed the cart, and returns the same response model. Tests compare the two interfaces.
+
+- **Schemas:** a tool's arguments are generated from the model that the service already validates, such as `RestaurantFilters`. A new filter therefore appears in both interfaces.
+- **Cart changes:** `add_to_cart` has an `action`. Repeating `set` is safe, but repeating `add` adds more, so assistants are told to use `set` for retries and corrections.
+- **Errors:** the SDK reports failures only as text. `ToolServer` also returns a `code`, so that an assistant can react to `over_budget` differently from `restaurant_closed`. Crashes are logged, and the assistant learns only that the tool failed.
+- **Unknown arguments:** the SDK ignores them. `ToolServer` refuses the call, because a misspelled `allergens` would otherwise silently drop a safety filter.
+- **Untrusted text:** restaurant descriptions contain prompt injections and are never returned. Names are returned, and the server instructions tell the assistant to treat them as data. That is only advice to the model. The protection is that every rule is enforced by the services.
 
 ## Evaluation users
 

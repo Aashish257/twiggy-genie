@@ -14,6 +14,7 @@ from sqlalchemy import ColumnElement, Row, Select, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.fields import AllergenList, Budget, CityName, CuisineName
+from app.core.vocabulary import City, Cuisine
 from app.db.models import Diet, Dish, Profile, Restaurant
 from app.delivery import distance_km, eta_minutes
 from app.safety import (
@@ -46,17 +47,39 @@ class MenuFilters(BaseModel):
     # A misspelled "allergens" must fail instead of being ignored.
     model_config = ConfigDict(extra="forbid")
 
-    q: Annotated[str, Field(max_length=100), AfterValidator(_check_text)] = ""
-    diet: Diet | None = None
-    allergens: AllergenList = []
-    max_price: Budget | None = None
-    min_rating: Annotated[Decimal, Field(ge=0, le=5)] | None = None
-    min_spice: Spice | None = None
-    max_spice: Spice | None = None
-    max_eta_minutes: Annotated[int, Field(ge=1, le=600)] | None = None
-    sort: Sort = Sort.RATING
-    limit: Annotated[int, Field(ge=1, le=50)] = 25
-    offset: Annotated[int, Field(ge=0, le=10_000)] = 0
+    q: Annotated[
+        str,
+        Field(max_length=100, description="Words that must all appear, such as 'paneer'"),
+        AfterValidator(_check_text),
+    ] = ""
+    diet: Annotated[
+        Diet | None, Field(description="An extra diet to respect besides the user's own")
+    ] = None
+    allergens: Annotated[
+        AllergenList, Field(description="Extra allergens to avoid besides the user's own")
+    ] = []
+    max_price: Annotated[
+        Budget | None, Field(description="Highest price of one dish, in rupees")
+    ] = None
+    min_rating: Annotated[
+        Decimal | None, Field(ge=0, le=5, description="Lowest rating, from 0 to 5")
+    ] = None
+    min_spice: Annotated[
+        Spice | None, Field(description="Lowest spice level. 4 or more is spicy")
+    ] = None
+    max_spice: Annotated[
+        Spice | None, Field(description="Highest spice level. 2 or less is mild")
+    ] = None
+    max_eta_minutes: Annotated[
+        int | None, Field(ge=1, le=600, description="Longest delivery time in minutes")
+    ] = None
+    sort: Annotated[
+        Sort, Field(description="Highest rating, lowest price or fastest delivery first")
+    ] = Sort.RATING
+    limit: Annotated[int, Field(ge=1, le=50, description="How many results to return")] = 25
+    offset: Annotated[
+        int, Field(ge=0, le=10_000, description="How many results to skip, for the next page")
+    ] = 0
 
     @model_validator(mode="after")
     def _check_spice_range(self) -> Self:
@@ -68,8 +91,11 @@ class MenuFilters(BaseModel):
 class RestaurantFilters(MenuFilters):
     """Filters for restaurants. min_rating applies to the restaurant, not to its dishes."""
 
-    city: CityName | None = None  # The profile's city by default.
-    cuisine: CuisineName | None = None
+    city: Annotated[
+        CityName | None,
+        Field(description=f"{', '.join(City)}. By default, the city in the user's profile"),
+    ] = None
+    cuisine: Annotated[CuisineName | None, Field(description=", ".join(Cuisine))] = None
 
 
 @dataclass(frozen=True)

@@ -1,11 +1,12 @@
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app import cart
 from app.api.dependencies import CurrentUser, forbid_caching
+from app.api.fields import DishId
 from app.cart import MAX_QUANTITY, CartView
 from app.db.session import SessionDep
 from app.refusals import Code
@@ -20,8 +21,6 @@ router = APIRouter(
     },
 )
 
-_DISH_ID = "^D[0-9]{4}$"
-DishId = Annotated[str, Path(pattern=_DISH_ID)]
 # Strict, because true and "2" would otherwise be accepted as numbers.
 Quantity = Annotated[int, Field(strict=True, ge=1, le=MAX_QUANTITY)]
 
@@ -29,7 +28,7 @@ Quantity = Annotated[int, Field(strict=True, ge=1, le=MAX_QUANTITY)]
 class AddItemRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    dish_id: Annotated[str, Field(pattern=_DISH_ID)]
+    dish_id: DishId
     quantity: Quantity = 1
 
 

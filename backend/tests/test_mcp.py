@@ -91,7 +91,8 @@ def test_initialization_and_discovery(
     # A new request, which the server answers without remembering the first one.
     tools = send(api, authorization, LIST_TOOLS, **{"MCP-Protocol-Version": "2025-11-25"})
     assert tools.status_code == 200
-    assert tools.json()["result"]["tools"] == []
+    names = [tool["name"] for tool in tools.json()["result"]["tools"]]
+    assert names == ["search_restaurants", "get_menu", "add_to_cart", "view_cart"]
 
 
 # Authentication
@@ -203,10 +204,8 @@ def test_official_client(
 
     async def main() -> None:
         async with running(app) as connect, connect(token, mode) as client:
-            tools = (await client.list_tools()).tools
-            assert [tool.name for tool in tools] == ["whoami", "whoami_in_a_thread"]
-            for tool in tools:
-                result = await client.call_tool(tool.name, {})
+            for tool in ("whoami", "whoami_in_a_thread"):
+                result = await client.call_tool(tool, {})
                 assert result.content[0].text == str(read_access_token(token, migrated_settings))
 
     anyio.run(main)

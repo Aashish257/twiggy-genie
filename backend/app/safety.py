@@ -13,7 +13,7 @@ class ProfileIncompleteError(Exception):
     """The profile lacks something that is needed to choose food."""
 
     def __init__(self, missing: list[str]) -> None:
-        super().__init__("Profile incomplete")
+        super().__init__(f"Complete your profile first. Missing: {', '.join(missing)}")
         self.missing = missing
 
 

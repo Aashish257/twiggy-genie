@@ -21,3 +21,5 @@ AllergenList = Annotated[
 CityName = Annotated[str, AfterValidator(parse_city)]
 CuisineName = Annotated[str, AfterValidator(parse_cuisine)]
 Budget = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
+RestaurantId = Annotated[str, Field(pattern="^R[0-9]{3}$")]
+DishId = Annotated[str, Field(pattern="^D[0-9]{4}$")]
