@@ -1,5 +1,6 @@
 """The texts for orders and cancellations. They are built from tool results, not by a model."""
 
+from collections.abc import Iterable
 from decimal import Decimal
 from typing import Any
 
@@ -21,6 +22,21 @@ DECLINED = {
     Action.CANCELLATION: "OK, I did not cancel your order.",
 }
 DECLINED_UNKNOWN = "OK, I stopped. The earlier attempt may have worked, so ask me to track it."
+
+
+def cannot_check(unknown: Iterable[str], allergens: Iterable[str]) -> str:
+    """Explain why no food is offered. Code says it, so that it is never left out."""
+    names = ", ".join(sorted(unknown))
+    text = (
+        f"I cannot check for this allergy: {names}. The menus do not record it, so I will not"
+        " recommend, add or order food in this conversation."
+    )
+    if allergens := sorted(allergens):
+        text += f" I also keep your other restriction: no {', '.join(allergens)}."
+    return (
+        f"{text}\nI can still show your cart, remove dishes, and track or cancel an order."
+        " Please ask the restaurant directly. If I misread you, start a new conversation."
+    )
 
 
 def ask(pending: Pending, *, with_address: bool = True) -> str:

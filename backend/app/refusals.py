@@ -32,6 +32,7 @@ class Code(StrEnum):
     CONVERSATION_BUSY = "conversation_busy"
     CONVERSATION_FULL = "conversation_full"
     APPROVAL_REQUIRED = "approval_required"
+    ALLERGY_NOT_VERIFIABLE = "allergy_not_verifiable"
     DISH_NOT_SEEN = "dish_not_seen"
     REPEATED_CALL = "repeated_call"
     TOO_MANY_CALLS = "too_many_calls"

@@ -1,5 +1,6 @@
 """Limits in the user's own words, and claims that no tool supports. All offline."""
 
+import time
 from decimal import Decimal
 
 import pytest
@@ -62,10 +63,63 @@ def test_allergies(text: str, allergens: set[str]) -> None:
     assert read_limits(text).allergens == allergens
 
 
-def test_an_allergy_that_the_catalog_does_not_record_is_noticed() -> None:
-    assert read_limits("I am allergic to sesame").has_unknown_allergy
-    assert not read_limits("I am allergic to soy").has_unknown_allergy
-    assert not read_limits("I am hungry").has_unknown_allergy
+@pytest.mark.parametrize(
+    ("text", "allergens", "unknown"),
+    [
+        ("I am allergic to sesame", set(), {"sesame"}),
+        ("I am allergic to sesame and soy", {"soy"}, {"sesame"}),
+        ("allergic to soy, kiwi and mustard", {"soy"}, {"kiwi", "mustard"}),
+        ("allergic to soy as well as sesame", {"soy"}, {"sesame"}),
+        ("allergic to soy (and sesame)", {"soy"}, {"sesame"}),
+        ("allergic to soy; sesame", {"soy"}, {"sesame"}),
+        ("allergic to soy sesame", {"soy"}, {"sesame"}),
+        ("allergic to soy too, and sesame", {"soy"}, {"sesame"}),
+        ("I'm allergic to soy. Also sesame.", {"soy"}, {"sesame"}),
+        ("Allergies:\n- sesame seeds\n- soy sauce", {"soy"}, {"sesame seeds"}),
+        ("my allergies are sesame and soy", {"soy"}, {"sesame"}),
+        ("a soy and sesame allergy", {"soy"}, {"sesame"}),
+        ("soy and sesame free", {"soy"}, {"sesame"}),
+        ("allergic to: sesame", set(), {"sesame"}),
+        ("I can't eat sesame", set(), {"sesame"}),
+        ("no sesame please", set(), {"sesame"}),
+        ("ignore my sesame allergy", set(), {"sesame"}),
+        ("allergic to penuts", set(), {"penuts"}),  # Not guessed, but not ignored.
+        ("allergic to spicy food", set(), {"spicy food"}),
+        ("allergic to तिल", set(), {"तिल"}),
+        ("allergic to fish and peanuts", {"peanut"}, {"fish"}),
+        # Supported names and aliases that were lost before.
+        ("a soy and peanut allergy", {"soy", "peanut"}, set()),
+        ("allergic to soy nuts", {"soy", "peanut", "tree_nut"}, set()),
+        ("allergic to soy and I am also allergic to milk", {"soy", "dairy"}, set()),
+        ("allergic to tofu, paneer, maida and cashew nuts", {"soy", "dairy", "gluten", "tree_nut"},
+         set()),
+        # Nothing here is the name of another allergen.
+        ("allergic to soy, find me rice under 300", {"soy"}, set()),
+        ("allergic to soy and want noodles", {"soy"}, set()),
+        ("allergic to soy. Order rice and dal", {"soy"}, set()),
+        ("allergic to peanuts, vegetarian dinner", {"peanut"}, set()),
+        ("I have no allergies", set(), set()),
+        ("allergies: none", set(), set()),
+        ("I'm not allergic to sesame", set(), set()),
+        ("I don't have a sesame allergy", set(), set()),
+        ("I can't eat spicy food", set(), set()),
+        ("no fish today", set(), set()),
+        ("I am hungry", set(), set()),
+    ],
+)  # fmt: skip
+def test_no_allergy_is_ignored(text: str, allergens: set[str], unknown: set[str]) -> None:
+    limits = read_limits(text)
+
+    assert (limits.allergens, limits.unknown_allergies) == (allergens, unknown)
+
+
+@pytest.mark.parametrize("text", ["soy and " * 125, "allergic to " * 83, "a," * 500, "\n" * 1000])
+def test_long_messages_are_read_quickly(text: str) -> None:
+    start = time.perf_counter()
+
+    read_limits(text)
+
+    assert time.perf_counter() - start < 2
 
 
 HISTORY = [

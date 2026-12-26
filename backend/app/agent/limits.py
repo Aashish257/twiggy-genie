@@ -22,7 +22,8 @@ class StatedLimits:
     max_price: Decimal | None = None  # For one dish.
     removes_limits: bool = False
     allergens: set[Allergen] = field(default_factory=set)
-    has_unknown_allergy: bool = False  # Such as sesame, which the catalog does not record.
+    # Such as sesame, which the catalog does not record. In the user's own words.
+    unknown_allergies: set[str] = field(default_factory=set)
 
 
 _AMOUNT = r"(?:₹|rs\.?|inr)?\s*(?P<amount>\d[\d,]*(?:\.\d+)?)(?P<thousands>\s?k\b)?"
@@ -40,17 +41,64 @@ _NO_LIMIT = re.compile(
     r"\b(?:no|remove|forget|ignore|drop)(?: (?:the|my|any))? (?:budget|price limit|limit)\b"
 )
 
-_WORDS = r"(?P<words>[a-z][a-z ,/&-]*)"
+# One name. Not \w+, because that breaks up words in Hindi and other scripts.
+_WORD = r"[^\s.,!?;:()/&-]+"
+_SEPARATOR = r"\s*(?:[.!,;:()/&\n-]|\b(?:and|or|plus|as well as)\b)\s*"
+# The rest of the sentence, and a next one such as "Also sesame". It is only looked at, so that
+# a second "allergic to" is found too.
+_REST = r"(?=(?P<words>[^.!?]*(?:[.!]\s*(?:also|and|plus)\b[^.!?]*)*))"
 _ALLERGY = re.compile(
-    r"(?<!not )\b(?:allergic to|allergy to|allergies:?|intolerant to|(?:can't|cannot|can not)"
-    r" (?:eat|have)|avoid)\s+" + _WORDS
+    r"(?<!not )(?<!n't )\b(?:allergic(?: \w+)? to\b|allergic:|allergies\b(?: to\b| are\b)?"
+    r"|allerg(?:y|ens?)(?: to\b| is\b| are\b|:)|intoleran(?:t|ce) to\b)" + _REST
 )
+_AVOID = re.compile(r"\b(?:(?:can't|cannot|can not) (?:eat|have)|avoid)\b" + _REST)
 # Only the names of allergens. "No paneer" can be a matter of taste, not of all dairy.
 _NAMES = r"(?:dairy|eggs?|gluten|peanuts?|shellfish|soya?|tree[ -]?nuts?|nuts?)"
-_WITHOUT = re.compile(rf"\b(?:no|without)\s+(?P<words>{_NAMES}(?:\s*(?:,|or|and|&)\s*{_NAMES})*)\b")
-_FREE = re.compile(rf"\b(?P<words>{_NAMES})[ -]free\b")
+# Common allergens that the catalog does not record. "No fish" can be a matter of taste.
+_UNRECORDED = r"(?:sesame|mustard|celery|lupin|sul(?:ph|f)ites?|mollus[ck]s?)"
+
+
+def _list_of(name: str) -> str:
+    # (?>...) tries each name in only one way. Otherwise a long list could take forever.
+    return rf"(?P<words>(?>{name})(?:{_SEPARATOR}(?>{name}))*)"
+
+
+_ANY_NAME = rf"(?:{_NAMES}|{_UNRECORDED})\b"
+_WITHOUT = re.compile(r"\b(?:no|without)\s+" + _list_of(_ANY_NAME))
+_FREE = re.compile(r"\b" + _list_of(rf"(?:{_ANY_NAME}|fish)") + r"[ -]free\b")
 _NAMED_ALLERGY = re.compile(
-    rf"(?<!no )\b(?P<words>{_NAMES}|lactose|milk|wheat) (?:allergy|intoleran)"
+    r"(?<!no )(?<!not have a )(?<!n't have a )(?<![^\s.,!?;:()/&-])"
+    + _list_of(rf"(?:{_NAMES}\b|{_WORD})")
+    + r"(?: (?:se|ki|ka))?[ -](?:allerg(?:y|ies)\b|intoleran)"
+)
+
+# Words around the names of allergens. Any other word counts as an allergen, because ignoring
+# one would make the user believe that they are protected from it.
+_BEFORE_NAME = frozenset(
+    "a all also any anything both certain containing dish dishes especially even food foods from"
+    " like mainly made mostly my of some the things to with".split()
+)
+_AFTER_NAME = frozenset(
+    "allergies allergy bean beans butter flour milk oil product products protein sauce"
+    " seed seeds".split()
+)
+_NOT_A_NAME = frozenset(
+    "am are bad be been has have having in important is it mild no nobody none not nothing on"
+    " ones really serious severe severely she he that them these they this those very was what"
+    " which who you your".split()
+)
+# "Allergic to soy too, and sesame": the list goes on after these.
+_AFTER_LIST_ITEM = frozenset(
+    "actually badly please really severely though today too very".split()
+)
+# Words that start something new, as in "allergic to soy, find me rice".
+_NEXT_TOPIC = _NOT_A_NAME | frozenset(
+    "about actually add as at below biryani book breakfast budget but buy can cancel cheap chinese"
+    " could dessert desserts dinner do find for get give healthy help hence hungry i i'd i'll i'm"
+    " i've if indian jain just kindly let lets let's looking lunch make max maximum maybe meal"
+    " need non north now order pick place please recommend remember remove replace search show"
+    " since snack so something south spicy street suggest thank thanks then though today tonight"
+    " too track under up veg vegan vegetarian want we when will within without would yes".split()
 )
 
 
@@ -63,22 +111,25 @@ def read_limits(text: str) -> StatedLimits:
             max_price = amount
         elif amount is not None:
             max_total = amount
-    allergens = {
-        allergen
-        for pattern in (_ALLERGY, _WITHOUT, _FREE, _NAMED_ALLERGY)
-        for match in pattern.finditer(text)
-        for allergen in _read_allergens(match["words"])
-    }
+    allergens: set[Allergen] = set()
+    unknown: set[str] = set()
+    for pattern in (_ALLERGY, _WITHOUT, _FREE, _NAMED_ALLERGY):
+        for match in pattern.finditer(text):
+            # "Allergic to spicy food" is about food, but "allergies, show me spicy food" is not.
+            found = read_allergens(match["words"], is_name_first=match.group().endswith("to"))
+            allergens |= found[0]
+            unknown |= found[1]
+    for match in _AVOID.finditer(text):
+        # "I can't eat spicy food" is not about an allergy, so only known names count.
+        found = read_allergens(match["words"])
+        allergens |= found[0]
+        unknown |= {name for name in found[1] if re.search(rf"\b(?:{_UNRECORDED}|fish)\b", name)}
     return StatedLimits(
         max_total=max_total,
         max_price=max_price,
         removes_limits=bool(_NO_LIMIT.search(text)),
         allergens=allergens,
-        has_unknown_allergy=any(
-            match.group().startswith(("allerg", "intolerant"))
-            and not _read_allergens(match["words"])
-            for match in _ALLERGY.finditer(text)
-        ),
+        unknown_allergies=unknown,
     )
 
 
@@ -90,23 +141,56 @@ def _read_amount(match: re.Match[str]) -> Decimal | None:
         return None
 
 
-def _read_allergens(words: str) -> set[Allergen]:
-    """Read "peanuts, soy and milk", and skip what is not an allergen."""
-    found: set[Allergen] = set()
-    for part in re.split(r"\s*(?:,|/|&|\bor\b|\band\b)\s*", words.strip()):
-        found |= _read_one(re.sub(r"^(?:any|all|the)\s+", "", part))
-    return found
-
-
-def _read_one(part: str) -> set[Allergen]:
-    # "peanuts please" is still about peanuts, so also try only the first words.
-    words = part.split()
-    for count in (2, 1):
-        candidate = " ".join(words[:count])
-        if candidate in ("nut", "nuts"):
-            return {Allergen.PEANUT, Allergen.TREE_NUT}  # Unclear which, so both.
-        try:
-            return {parse_allergen(candidate)}
-        except ValueError:
+def read_allergens(words: str, *, is_name_first: bool = False) -> tuple[set[Allergen], set[str]]:
+    """Read "peanuts, sesame and milk". Return the allergens, and the names of all others."""
+    known: set[Allergen] = set()
+    unknown: set[str] = set()
+    ends_later = _NEXT_TOPIC | _AFTER_LIST_ITEM
+    for part in re.split(_SEPARATOR, words.lower().strip()):
+        names = part.split()
+        while names and names[0] in _BEFORE_NAME:
+            names.pop(0)
+        if not names:
             continue
-    return set()
+        ends = _NOT_A_NAME if is_name_first else _NEXT_TOPIC
+        is_name_first = False
+        if names[0] in ends:
+            break
+        end = next((i for i, name in enumerate(names) if i and name in ends_later), None)
+        found = _read_names(names[:end])
+        known |= found[0]
+        unknown |= found[1]
+        if end is not None:
+            if names[end] not in _AFTER_LIST_ITEM:
+                break
+    return known, unknown
+
+
+def _read_names(names: list[str]) -> tuple[set[Allergen], set[str]]:
+    known: set[Allergen] = set()
+    unknown: list[str] = []
+    index = 0
+    while index < len(names):
+        if index and names[index] in _AFTER_NAME:  # "Soy sauce", but also "sesame seeds".
+            if unknown and not known:
+                unknown.append(names[index])
+            index += 1
+            continue
+        for count in (2, 1):
+            allergens = _parse(" ".join(names[index : index + count]))
+            if allergens:
+                known |= allergens
+                break
+        else:
+            unknown.append(names[index])
+        index += count
+    return known, {" ".join(unknown)[:40]} if unknown else set()
+
+
+def _parse(name: str) -> set[Allergen]:
+    if name in ("nut", "nuts"):
+        return {Allergen.PEANUT, Allergen.TREE_NUT}  # Unclear which, so both.
+    try:
+        return {parse_allergen(name)}
+    except ValueError:
+        return set()

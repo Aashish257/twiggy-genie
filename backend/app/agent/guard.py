@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from app.agent.conversation import Conversation
+from app.agent.limits import read_allergens
 from app.agent.tools import McpTools, ToolResult, refusal, to_json
 from app.llm.types import ToolCall
 from app.refusals import Code
@@ -35,6 +36,13 @@ class Guard:
                 Code.APPROVAL_REQUIRED,
                 "Only the user can approve an order. Nothing was ordered. Use preview_order",
             )
+        self._notice_unknown_allergies(call)
+        if self._conversation.unknown_allergies and _offers_food(call):
+            return refusal(
+                Code.ALLERGY_NOT_VERIFIABLE,
+                "The user has an allergy that the menus do not record. No dish can be checked,"
+                " so do not recommend, add or order any",
+            )
         if self._count > MAX_TOOL_CALLS:
             return refusal(Code.TOO_MANY_CALLS, "Stop using tools, and answer the user now")
         if _key(call) in self._changes_done | self._reads_done:
@@ -52,6 +60,15 @@ class Guard:
                 " applied. For a dish that is already in the cart, use set",
             )
         return None
+
+    def _notice_unknown_allergies(self, call: ToolCall) -> None:
+        """Remember an allergy that only the model has understood, before it can drop it."""
+        if call.name not in FILTERED_TOOLS:
+            return
+        given = call.arguments.get("allergens")
+        for name in given if isinstance(given, list) else [given]:
+            if isinstance(name, str):
+                self._conversation.unknown_allergies |= read_allergens(name)[1]
 
     def complete_arguments(self, call: ToolCall) -> dict[str, Any]:
         """Add the limits from earlier in the conversation, if the model left them out."""
@@ -104,6 +121,12 @@ class Guard:
         conversation.diet = arguments.get("diet") or conversation.diet
         if before != (conversation.allergens, conversation.diet):
             conversation.seen_dishes.clear()  # They were shown under weaker restrictions.
+
+
+def _offers_food(call: ToolCall) -> bool:
+    if call.name == "add_to_cart":
+        return call.arguments.get("action") != "remove"
+    return call.name in FILTERED_TOOLS | {"preview_order"}
 
 
 async def find_conflict(

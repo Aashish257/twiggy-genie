@@ -324,7 +324,7 @@ curl -X POST http://localhost:8000/api/chat -H "Authorization: Bearer $TOKEN" \
  "tools": [{"name": "search_restaurants", "code": null}], "model_calls": 4, "retry_after": null, "awaiting": null}
 ```
 
-To continue, send the `conversation_id` with the next message, such as "Make it two". The server keeps the history. **Genie orders or cancels only after you say "yes" in a new message.** `awaiting` in the response is `order`, `cancellation` or `null`, and says what a "yes" would approve. Above ₹2,000, Genie asks twice. "OK" is not enough, and any other message drops the question.
+To continue, send the `conversation_id` with the next message, such as "Make it two". The server keeps the history. **Genie orders or cancels only after you say "yes" in a new message.** `awaiting` in the response is `order`, `cancellation` or `null`, and says what a "yes" would approve. Above ₹2,000, Genie asks twice. "OK" is not enough, and any other message drops the question. If you name an allergy that the menus do not record, such as sesame, Genie says so and offers no food in that conversation.
 
 | `status`            | Meaning                                                                          |
 | ------------------- | -------------------------------------------------------------------------------- |

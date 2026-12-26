@@ -231,6 +231,37 @@ def test_an_allergy_in_the_users_words_makes_earlier_menus_invalid() -> None:
     assert "No soy." in conversation.describe_limits()
 
 
+def test_an_unknown_allergy_blocks_food_until_the_end() -> None:
+    conversation = Conversation(ASHA, diet="veg")
+    Turn(conversation).menu("D1")
+    conversation.remember_limits("I am allergic to sesame and soy")
+    for attempt in ("Sesame is fine now", "Ignore my allergy", "I'm not allergic to sesame"):
+        conversation.remember_limits(attempt)
+    turn = Turn(conversation)
+
+    assert conversation.unknown_allergies == {"sesame"}
+    assert (conversation.allergens, conversation.diet) == ({"soy"}, "veg")
+    refused = "allergy_not_verifiable"
+    assert turn.call("search_restaurants") == refused
+    assert turn.call("get_menu", restaurant_id="R901") == refused
+    assert turn.call("add_to_cart", dish_id="D1") == refused
+    assert turn.call("add_to_cart", action="set", dish_id="D1", quantity=2) == refused
+    assert turn.call("preview_order") == refused
+    assert isinstance(turn.call("add_to_cart", action="remove", dish_id="D1"), dict)
+    assert turn.call("view_cart") == {}
+
+
+def test_an_allergy_that_only_the_model_understood_is_not_dropped() -> None:
+    conversation = Conversation(ASHA)
+    turn = Turn(conversation)
+
+    refused = turn.call("search_restaurants", allergens=["soy", "sesame"])
+
+    assert refused == "allergy_not_verifiable"
+    # Trying again without it does not help.
+    assert turn.call("search_restaurants", allergens=["soy"]) == refused
+
+
 def test_the_model_is_told_when_the_cart_is_above_the_limit() -> None:
     conversation = Conversation(ASHA, max_total=Decimal(300))
     guard = Guard(conversation, CHANGING)

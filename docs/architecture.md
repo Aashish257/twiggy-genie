@@ -222,6 +222,7 @@ message ──> model ──> tool calls? ──no──> reply
 - **Order rules stay in the order service:** it refuses an approval if the cart, a price or the address changed, asks again above ₹2,000, and uses each confirmation once. After a lost answer, a second "yes" therefore cannot order twice. Cancelling checks the owner and the status when asking and again when acting.
 - **Known dishes only:** a dish can be added only after a menu showed it in the same conversation. This stops invented IDs.
 - **Limits from the conversation:** code reads budgets and allergies from the user's own words, and remembers the allergies and diets that the model sends as filters. They are added to every search. Before asking for approval, code checks the total, the prices and, with a fresh menu, the allergies and diet. If that check fails, nothing is offered. Allergies cannot be removed within a conversation.
+- **Unknown allergies:** the catalog records seven allergens. If the user names another one, such as sesame, code explains that it cannot be checked, and offers no food for the rest of the conversation: search, menus, adding and ordering are refused, and the model's own suggestions are not shown. The cart, removing dishes, tracking and cancelling still work. Known allergens in the same message are kept as filters.
 - **Verified replies:** a reply with a price, time or order status that nobody stated is not shown. The model gets one more try, and then the user gets a fixed text.
 - **Private data:** the model never gets the delivery address or the confirmation ID.
 - **Repeats:** an identical call is refused within one message, so that a confused model cannot add a dish twice.
@@ -236,7 +237,8 @@ Known limits:
 - Conversations are in memory. They are lost on restart and not shared between server processes.
 - The check of the reply compares numbers, not meaning. It cannot notice a real price on the wrong dish.
 - Spending limits and allergies are read from clear phrases only. Other wishes, such as spice level, depend on the model.
-- Allergies that the catalog does not record, such as sesame, cannot be checked. Genie is told to say so, but not if a known allergy is named in the same phrase.
+- Allergies are read from English phrases such as "allergic to", "sesame allergy" and "sesame-free". Other wordings, such as "sesame makes me ill" or only "also sesame" in a later message, count only if the model sends them as a filter.
+- An unknown word after "allergic to" is treated as an allergy, so a misread message can block a conversation. The user then has to start a new one.
 - Approval words are English and a few Hindi ones. The fixed texts are only in English.
 
 ## Evaluation users

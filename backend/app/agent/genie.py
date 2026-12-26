@@ -141,7 +141,11 @@ class Genie:
         if said is Answer.OTHER:
             # A later "yes" could answer something else, so the question must be asked again.
             conversation.pending = None
+            known_before = set(conversation.unknown_allergies)
             conversation.remember_limits(text)
+            if conversation.unknown_allergies != known_before:
+                _say(conversation, turn, _cannot_check(conversation))
+                return turn
 
         is_connected = False
         try:
@@ -194,14 +198,20 @@ class Genie:
                 return
             turn.count(reply)
             if not reply.message.tool_calls:
+                if conversation.unknown_allergies and not _has_looked_up(turn):
+                    # It could only be a recommendation from memory, which nobody can check.
+                    _say(conversation, turn, _cannot_check(conversation))
+                    return
                 claims = unsupported_claims(
                     reply.message.content,
                     conversation.messages,
                     order_was_read=ToolUse("track_order", None) in turn.tools,
                 )
                 if not claims:
-                    turn.text = reply.message.content
-                    conversation.messages.append(reply.message)
+                    text = reply.message.content
+                    if conversation.unknown_allergies:
+                        text = f"{_cannot_check(conversation)}\n\n{text}"
+                    _say(conversation, turn, text)
                     return
                 logger.warning("The answer has %d unsupported claims", len(claims))
                 if correction:
@@ -302,6 +312,18 @@ async def _carry_out(
     else:
         conversation.pending = Pending(Action.ORDER, result.data["confirmation"])
         _ask(conversation, turn)
+
+
+def _cannot_check(conversation: Conversation) -> str:
+    return summaries.cannot_check(conversation.unknown_allergies, conversation.allergens)
+
+
+def _has_looked_up(turn: Turn) -> bool:
+    """Whether the answer can be about the user's cart or order."""
+    return any(
+        use.code is None and use.name in ("view_cart", "add_to_cart", "track_order")
+        for use in turn.tools
+    )
 
 
 def _ask(conversation: Conversation, turn: Turn) -> None:

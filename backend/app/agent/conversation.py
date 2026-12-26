@@ -29,7 +29,8 @@ class Conversation:
     # Restrictions that the user mentioned here, in addition to the profile.
     allergens: set[str] = field(default_factory=set)
     diet: str | None = None
-    has_unknown_allergy: bool = False
+    # What the menus do not record, such as sesame. While there is any, no food is offered.
+    unknown_allergies: set[str] = field(default_factory=set)
     # Spending limits that the user stated here, in rupees.
     max_total: Decimal | None = None
     max_price: Decimal | None = None
@@ -56,7 +57,7 @@ class Conversation:
             self.max_total = self.max_price = None
         self.max_total = stated.max_total or self.max_total
         self.max_price = stated.max_price or self.max_price
-        self.has_unknown_allergy = self.has_unknown_allergy or stated.has_unknown_allergy
+        self.unknown_allergies |= stated.unknown_allergies
         if not stated.allergens <= self.allergens:
             self.allergens |= stated.allergens
             self.seen_dishes.clear()  # They were shown under weaker restrictions.
@@ -76,10 +77,11 @@ class Conversation:
         if limits:
             text = "The user set these limits in this conversation, and code enforces them:\n"
             text += "\n".join(limits) + "\n"
-        if self.has_unknown_allergy:
+        if self.unknown_allergies:
             text += (
-                "The user has an allergy that the menus do not record. Say clearly that you"
-                " cannot check for it.\n"
+                "The user has an allergy that the menus do not record, so no dish can be"
+                " checked. Do not recommend, add or order food, and never call a dish safe. You"
+                " can still show the cart, remove dishes, and track or cancel an order.\n"
             )
         return text
 
