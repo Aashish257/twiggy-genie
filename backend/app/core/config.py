@@ -1,14 +1,15 @@
 from datetime import timedelta
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy import URL
 
 from app.db.models import OrderStatus
 from app.lifecycle import Simulation
+from app.llm.models import FREE_TIER_MODELS
 
 ROOT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
@@ -56,6 +57,23 @@ class Settings(BaseSettings):
     jwt_secret: Annotated[SecretStr, Field(min_length=32)]
     jwt_expiry_minutes: Annotated[int, Field(gt=0)] = 60
 
+    # Language models, asked in this order until one answers. "mock" works offline.
+    llm_providers: Annotated[list[Literal["groq", "gemini", "cloudflare", "mock"]], NoDecode] = [
+        "mock"
+    ]
+    # Each listed provider needs a key and a model. Nothing is chosen by default.
+    groq_api_key: SecretStr = SecretStr("")
+    groq_model: str = ""
+    gemini_api_key: SecretStr = SecretStr("")
+    gemini_model: str = ""
+    cloudflare_api_token: SecretStr = SecretStr("")
+    cloudflare_account_id: Annotated[str, Field(pattern="^([0-9a-f]{32})?$")] = ""
+    cloudflare_model: str = ""
+    llm_timeout_seconds: Annotated[float, Field(gt=0, le=300)] = 30
+    # How long to leave a provider alone after it failed, unless it says how long to wait.
+    llm_rest_seconds: Annotated[float, Field(ge=0, le=3600)] = 30
+    llm_max_output_tokens: Annotated[int, Field(ge=1, le=32_768)] = 2048
+
     # Moves orders on automatically. Each time is counted from the previous step.
     order_simulator_enabled: bool = True
     order_simulator_interval_seconds: Seconds = 1
@@ -89,7 +107,33 @@ class Settings(BaseSettings):
             database=self.postgres_db,
         )
 
-    @field_validator("cors_origins", "mcp_allowed_hosts", mode="before")
+    def llm_model(self, provider: str) -> str:
+        return getattr(self, f"{provider}_model")
+
+    @model_validator(mode="after")
+    def check_llm_providers(self) -> Self:
+        if len(set(self.llm_providers)) != len(self.llm_providers) or not self.llm_providers:
+            raise ValueError("LLM_PROVIDERS must name at least one provider, each only once")
+        needed = {
+            "groq": {"GROQ_API_KEY": self.groq_api_key},
+            "gemini": {"GEMINI_API_KEY": self.gemini_api_key},
+            "cloudflare": {
+                "CLOUDFLARE_API_TOKEN": self.cloudflare_api_token,
+                "CLOUDFLARE_ACCOUNT_ID": self.cloudflare_account_id,
+            },
+        }
+        for provider in self.llm_providers:
+            if provider == "mock":
+                continue
+            missing = [name for name, value in needed[provider].items() if not value]
+            if missing:
+                raise ValueError(f"LLM_PROVIDERS has {provider}, so set {' and '.join(missing)}")
+            allowed = FREE_TIER_MODELS[provider]
+            if self.llm_model(provider) not in allowed:
+                raise ValueError(f"{provider.upper()}_MODEL must be one of: {', '.join(allowed)}")
+        return self
+
+    @field_validator("cors_origins", "mcp_allowed_hosts", "llm_providers", mode="before")
     @classmethod
     def split_commas(cls, value: object) -> object:
         if isinstance(value, str):

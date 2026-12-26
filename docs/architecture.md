@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, placing, tracking and cancelling orders, and an authenticated MCP server with tools for search, menus, the cart and orders exist. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, placing, tracking and cancelling orders, and an authenticated MCP server with tools for search, menus, the cart and orders, and a client for language models exist. Everything else below is planned.
 
 ## Components
 
@@ -9,6 +9,7 @@ Status: the frontend, the backend and its PostgreSQL connection are scaffolded w
 | Frontend   | React, TypeScript, Vite         | Conversational ordering interface                     |
 | Backend    | FastAPI                         | Commerce APIs, recommendations and safety guardrails  |
 | MCP server | Official Python MCP SDK         | Exposes ordering capabilities to the agent as tools   |
+| LLM client | HTTPX2                          | Talks to Groq, Gemini and Cloudflare Workers AI       |
 | Database   | PostgreSQL 16, SQLAlchemy, Alembic | Persistence, data access and schema migrations        |
 | Local dev  | Docker Compose                  | Runs the services together                            |
 | Tests      | Pytest, Vitest                  | Backend and frontend tests                            |
@@ -186,6 +187,25 @@ The eight tools contain no business rules. Each opens a database session, calls 
 - **Errors:** the SDK reports failures only as text. `ToolServer` returns JSON with a `code` as that text, so that an assistant can react to `over_budget` differently from `restaurant_closed`. Crashes are logged, and the assistant learns only that the tool failed. It is not sent as structured content, which must fit the tool's output schema. MCP Inspector checks that even for errors, and dropped such answers.
 - **Unknown arguments:** the SDK ignores them. `ToolServer` refuses the call, because a misspelled `allergens` would otherwise silently drop a safety filter.
 - **Untrusted text:** restaurant descriptions contain prompt injections and are never returned. Names are returned, and the server instructions tell the assistant to treat them as data. That is only advice to the model. The protection is that every rule is enforced by the services.
+
+## Language models
+
+`app/llm` sends a conversation to a language model and returns its answer. It is not an agent: it never runs tools and remembers no conversation. Nothing uses it yet.
+
+```text
+LlmClient ──> provider 1 ──(failure)──> provider 2 ──> Reply
+```
+
+- **One format:** Groq, Gemini and Cloudflare all document an endpoint for Chat Completions, so `ChatCompletionsProvider` serves all three. The rest of the app uses the types in `app/llm/types.py`. `MockProvider` implements the same interface offline.
+- **Fallback:** the providers in `LLM_PROVIDERS` are asked in order, once each. A limit, timeout, outage, refused request or unusable answer leads to the next one. When none is left, `NoAnswerError` carries every failure and the seconds until a provider can be asked again.
+- **No duplicate tool runs:** an answer is checked completely before it is returned, and answers from failed attempts are dropped. The caller therefore sees tool calls from only one provider. The agent must run each returned call once and add its result to the conversation. Orders are also protected by [single-use confirmations](#orders).
+- **Resting:** after a limit, timeout or outage, a provider is skipped for the time in its `Retry-After` header, or else for `LLM_REST_SECONDS`. This is kept in memory for each client.
+- **Timeout:** `LLM_TIMEOUT_SECONDS` covers a whole attempt. With three providers, an answer can take three times as long.
+- **Checks:** tool arguments must be a JSON object, the tool must be one that was offered, and call IDs must be unique. Arguments are not compared with the tool's schema, because the MCP server does that. Structured answers are validated with Pydantic, whatever the provider promises.
+- **Tools and structured answers** cannot be requested together, because Groq does not support it.
+- **Conversation:** the caller sends the whole conversation each time, so any provider can continue it. Gemini requires its signature on tool calls. It is kept with the call, sent back only to Gemini, and replaced by the value that Google documents when another provider made the call.
+- **Models:** `app/llm/models.py` lists the models that may be used, all with a free tier. There is no default, and any other model stops the backend at startup.
+- **Records:** each reply has the provider, model, latency, tokens, and what the tokens would cost on a paid plan. Logs contain the same facts, but never keys, conversations or the text of provider errors. Tokens of failed attempts are not counted.
 
 ## Evaluation users
 

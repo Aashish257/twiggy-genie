@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 4 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. AI assistants can do all of this through the eight tools of the MCP server, from search to cancelling an order.
+> **Status:** Milestone 5 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. AI assistants can do all of this through the eight tools of the MCP server, from search to cancelling an order. The backend can talk to language models from three providers, but no agent uses them yet.
 
 ## Objectives
 
@@ -20,6 +20,7 @@ An MCP-powered AI food ordering agent with conversational ordering, secure comme
 | Backend           | FastAPI                         |
 | Database          | PostgreSQL 16, SQLAlchemy 2, Psycopg 3, Alembic |
 | Agent tools       | Official Python MCP SDK         |
+| Language models   | Groq, Gemini, Cloudflare Workers AI |
 | Local environment | Docker Compose                  |
 | Testing           | Pytest, Vitest                  |
 
@@ -285,6 +286,29 @@ npx -y @modelcontextprotocol/inspector@2.21.0 --cli http://localhost:8000/mcp --
 
 **Over public HTTPS**, add the public hostname, without `https://`, to `MCP_ALLOWED_HOSTS` in `.env` and restart the backend. Clients then connect to `https://<hostname>/mcp`. Behind a proxy, all clients can appear to have the proxy's address and share one limit. See the note about `--forwarded-allow-ips` earlier in this file.
 
+### Choosing language models
+
+No agent uses the models yet. By default, `LLM_PROVIDERS` is `mock`, which works offline and needs no key. To use real models:
+
+1. Create a key for one or more providers. The links are in `.env.example`.
+2. In `.env`, set each provider's key and model, then list the providers in the order to try them:
+
+   ```bash
+   LLM_PROVIDERS=groq,gemini,cloudflare
+   ```
+
+3. Check them with a few small requests. This uses 3 requests for each provider, and 1 more for each one after the first:
+
+   ```bash
+   cd backend && .venv/bin/python -m app.llm.smoke
+   ```
+
+If a provider reaches its limit, fails or gives an unusable answer, the next one is asked. The backend does not start if a listed provider has no key, or if its model is not in `backend/app/llm/models.py`.
+
+- **Cost:** that file lists only models with a free tier, checked on 26 December 2026. A provider can still charge an account that has billing turned on.
+- **Limits:** free tiers are small. Groq documents 10 requests and 8,000 tokens a minute, and 100 requests a day, for each of its two models.
+- **Privacy:** Google may use free-tier conversations to improve its products. Do not send real personal data.
+
 ## Database
 
 | Task                     | Directory       | Command                                                   |
@@ -329,6 +353,11 @@ Docker Compose and both applications read the `.env` file at the repository root
 | `POSTGRES_HOST`     | Backend          | `localhost`                                   | Database host                                                        |
 | `POSTGRES_PORT`     | Compose, backend | `5432`                                        | Database port on this machine                                        |
 | `JWT_SECRET`        | Backend          | None (required)                               | Signs login tokens; at least 32 characters. Changing it logs everyone out |
+| `LLM_PROVIDERS`     | Backend          | `mock`                                        | Comma-separated providers in the order to try them: `groq`, `gemini`, `cloudflare`, `mock` |
+| `GROQ_API_KEY`, `GEMINI_API_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Backend | None | Needed for each listed provider |
+| `GROQ_MODEL`, `GEMINI_MODEL`, `CLOUDFLARE_MODEL` | Backend | None                   | Needed for each listed provider. Only models in `backend/app/llm/models.py` |
+| `LLM_TIMEOUT_SECONDS`, `LLM_REST_SECONDS` | Backend | `30`, `30`                     | How long one provider may take, and how long it rests after a failure |
+| `LLM_MAX_OUTPUT_TOKENS` | Backend      | `2048`                                        | Longest answer, including hidden reasoning                           |
 | `ORDER_SIMULATOR_ENABLED` | Backend     | `true`                                        | Whether orders move on automatically                                 |
 | `ORDER_SIMULATOR_INTERVAL_SECONDS` | Backend | `1`                                      | How often to look for orders whose next step is due                  |
 | `ORDER_ACCEPTED_AFTER_SECONDS`, `ORDER_PREPARING_AFTER_SECONDS`, `ORDER_OUT_FOR_DELIVERY_AFTER_SECONDS`, `ORDER_DELIVERED_AFTER_SECONDS` | Backend | `15`, `15`, `60`, `90` | Time from the previous step, from above 0 to 86400 |
