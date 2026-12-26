@@ -168,21 +168,24 @@ class Assistant(Buyer):
         return response.json()["result"]
 
     def call(self, tool: str, **arguments: object) -> dict:
-        """Call a tool, and check that the text for the model matches the data."""
-        result = self.rpc("tools/call", name=tool, arguments=arguments)
-        assert json.loads(result["content"][0]["text"]) == result["structuredContent"]
-        return result
+        return self.rpc("tools/call", name=tool, arguments=arguments)
 
     def use(self, tool: str, **arguments: object) -> dict:
+        """Call a tool that must succeed, and return its data."""
         result = self.call(tool, **arguments)
         assert not result.get("isError"), result
+        assert json.loads(result["content"][0]["text"]) == result["structuredContent"]
         return result["structuredContent"]
 
     def refused(self, tool: str, **arguments: object) -> dict:
+        """Call a tool that must refuse, and return the code and message."""
         result = self.call(tool, **arguments)
         assert result["isError"] is True, result
-        assert set(result["structuredContent"]) == {"code", "message"}
-        return result["structuredContent"]
+        # Strict clients drop an answer whose structured content does not fit the tool's schema.
+        assert "structuredContent" not in result
+        failure = json.loads(result["content"][0]["text"])
+        assert set(failure) == {"code", "message"}
+        return failure
 
 
 def assert_refused(response: Response, status: int, code: str) -> None:

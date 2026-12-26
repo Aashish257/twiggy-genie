@@ -225,7 +225,7 @@ AI assistants connect to `http://localhost:8000/mcp` with the Streamable HTTP tr
 
 **The assistant must show the preview and wait for the user to agree in a new message before it calls `place_order`.** Above ₹2,000 it must do so twice. The tool descriptions say this, but the server cannot check that a person agreed. An application that runs an assistant must not let it preview and place an order in the same turn.
 
-A refused call has `isError: true` and a `code` and `message`, such as `over_budget`. The codes are the same as in the REST API, plus `invalid_arguments` and `restaurant_not_found`.
+A refused call has `isError: true`, and its text is JSON with a `code` and `message`, such as `over_budget`. The codes are the same as in the REST API, plus `invalid_arguments` and `restaurant_not_found`.
 
 This example lists the tools and adds a dish:
 
@@ -255,6 +255,35 @@ EOF
 | `401`    | The token is missing, invalid or expired, or its user no longer exists                    |
 | `421`    | The hostname is not in `MCP_ALLOWED_HOSTS`                                                |
 | `403`    | A browser sent the request from a website that is not in `CORS_ORIGINS`                   |
+| `413`    | The request is larger than 64 KB                                                          |
+| `429`    | More than 600 requests in a minute from one user, or 3,000 from one address. Wait for the number of seconds in `Retry-After` |
+
+### Testing with MCP Inspector
+
+[MCP Inspector](https://github.com/modelcontextprotocol/inspector) is the official test client. Start the backend first, then get a token and open the web page from the repository root:
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:8000/api/eval/token -H "Content-Type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 2500}' \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
+
+export MCP_INSPECTOR_SECRET_STORE=memory  # Otherwise it can save the token in a file.
+export MCP_INSPECTOR_ALLOWED_HOSTS="$CODESPACE_NAME-6274.app.github.dev"  # Only for Codespaces.
+export ALLOWED_ORIGINS="http://localhost:6274,http://127.0.0.1:6274,https://$MCP_INSPECTOR_ALLOWED_HOSTS"
+npx -y @modelcontextprotocol/inspector@2.21.0 --web --transport http \
+  --server-url http://localhost:8000/mcp --header "Authorization: Bearer $TOKEN"
+```
+
+Open the printed address, including its `MCP_INSPECTOR_API_TOKEN`. Turn on the switch on the server's card, then open **Tools**. The token lasts for `JWT_EXPIRY_MINUTES`.
+
+The same checks work without a browser:
+
+```bash
+npx -y @modelcontextprotocol/inspector@2.21.0 --cli http://localhost:8000/mcp --transport http \
+  --header "Authorization: Bearer $TOKEN" --method tools/call --tool-name get_menu --tool-arg restaurant_id=R001
+```
+
+**Over public HTTPS**, add the public hostname, without `https://`, to `MCP_ALLOWED_HOSTS` in `.env` and restart the backend. Clients then connect to `https://<hostname>/mcp`. Behind a proxy, all clients can appear to have the proxy's address and share one limit. See the note about `--forwarded-allow-ips` earlier in this file.
 
 ## Database
 

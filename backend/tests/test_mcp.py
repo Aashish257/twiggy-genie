@@ -1,8 +1,9 @@
 """The MCP server at /mcp: protocol, authentication and separation of users."""
 
+import json
 import logging
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 
 import anyio
 import httpx2
@@ -10,7 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from mcp import Client
+from mcp import Client, MCPError
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import SecretStr
 from sqlalchemy import delete
@@ -20,7 +21,7 @@ from app.core.config import Settings
 from app.core.tokens import create_access_token, read_access_token
 from app.db.models import User
 from app.main import create_app
-from app.mcp_server import current_user_id
+from app.mcp_server import MAX_REQUEST_BYTES, current_user_id
 
 pytestmark = pytest.mark.integration
 
@@ -155,6 +156,131 @@ def test_deleted_user_is_rejected_on_the_next_request(api: TestClient) -> None:
 )
 def test_hosts_and_origins(api: TestClient, headers: dict[str, str], status: int) -> None:
     assert send(api, f"Bearer {evaluation_token(api)}", **headers).status_code == status
+
+
+# Malformed requests
+
+
+@pytest.mark.parametrize(
+    ("content", "status"),
+    [
+        (b"", 400),
+        (b"{", 400),
+        (b"\xff\xfe", 400),
+        (b"null", 400),
+        (b"[]", 400),
+        # A batch would get past the request limits.
+        (json.dumps([LIST_TOOLS, LIST_TOOLS]).encode(), 400),
+        (b'{"id": 1, "method": "tools/list"}', 400),
+        (b"[" * 10_000, 400),
+        (json.dumps(LIST_TOOLS | {"padding": "x" * MAX_REQUEST_BYTES}).encode(), 413),
+    ],
+)
+def test_malformed_messages(api: TestClient, content: bytes, status: int) -> None:
+    headers = {
+        "Host": "localhost",
+        "Authorization": f"Bearer {evaluation_token(api)}",
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        "MCP-Protocol-Version": "2025-11-25",
+    }
+    response = api.post("/mcp", content=content, headers=headers)
+    assert response.status_code == status, response.text
+    assert "Traceback" not in response.text
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        None,
+        {},
+        {"name": "view_cart", "arguments": []},
+        {"name": 1, "arguments": {}},
+        {"name": "../view_cart", "arguments": {}},
+    ],
+)
+def test_malformed_tool_calls(api: TestClient, params: dict | None) -> None:
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
+    headers = {"MCP-Protocol-Version": "2025-11-25"}
+    response = send(api, f"Bearer {evaluation_token(api)}", body, **headers)
+    assert response.status_code in (200, 400), response.text
+    answer = response.json()
+    assert "error" in answer or answer["result"]["isError"] is True
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+def test_there_are_no_streams_to_keep_open(api: TestClient, method: str) -> None:
+    headers = {
+        "Host": "localhost",
+        "Authorization": f"Bearer {evaluation_token(api)}",
+        "Accept": "text/event-stream",
+    }
+    assert api.request(method, "/mcp", headers=headers).status_code == 405
+
+
+# Limits
+
+
+@contextmanager
+def limited(settings: Settings, *, per_user: int, per_ip: int) -> Iterator[TestClient]:
+    limits = {
+        "mcp_requests_per_minute_per_user": per_user,
+        "mcp_requests_per_minute_per_ip": per_ip,
+    }
+    with TestClient(create_app(settings.model_copy(update=limits))) as client:
+        yield client
+
+
+def assert_limited(response: Response) -> None:
+    assert response.status_code == 429, response.text
+    wait = int(response.headers["Retry-After"])
+    assert 1 <= wait <= 60
+    assert response.json() == {
+        "jsonrpc": "2.0",
+        "id": None,
+        "error": {"code": -32000, "message": f"Too many requests. Try again in {wait} seconds"},
+    }
+
+
+def test_each_user_has_a_limit(api: TestClient, migrated_settings: Settings) -> None:
+    alice, bob = (f"Bearer {evaluation_token(api)}" for _ in range(2))
+    with limited(migrated_settings, per_user=3, per_ip=100) as client:
+        # Another token or another spelling does not give the same user more requests.
+        user_id = read_access_token(alice.split()[1], migrated_settings)
+        settings = migrated_settings.model_copy(update={"jwt_expiry_minutes": 5})
+        second = f"bearer {create_access_token(user_id, settings)}"
+        assert [send(client, token).status_code for token in (alice, second, alice)] == [200] * 3
+        assert_limited(send(client, alice))
+        assert_limited(send(client, second))
+        assert send(client, bob).status_code == 200
+        # The REST API is not affected.
+        assert client.get("/api/cart", headers={"Authorization": alice}).status_code == 200
+
+
+def test_each_address_has_a_limit(api: TestClient, migrated_settings: Settings) -> None:
+    alice = f"Bearer {evaluation_token(api)}"
+    with limited(migrated_settings, per_user=100, per_ip=3) as client:
+        for authorization in (None, "Bearer not-a-token", "Basic YTpi"):
+            assert_rejected(send(client, authorization))
+        # A header that a client can set does not make it look like someone else.
+        assert_limited(send(client, None, **{"X-Forwarded-For": "203.0.113.7"}))
+        assert_limited(send(client, alice))
+
+
+def test_official_client_shows_the_limit(api: TestClient, migrated_settings: Settings) -> None:
+    token = evaluation_token(api)
+    limits = {"mcp_requests_per_minute_per_user": 4}
+    app = create_app(migrated_settings.model_copy(update=limits))
+
+    async def main() -> None:
+        async with running(app) as connect, connect(token) as client:
+            for _ in range(5):
+                await client.list_tools(cache_mode="refresh")
+
+    with pytest.RaisesGroup(
+        pytest.RaisesExc(MCPError, match="Too many requests"), flatten_subgroups=True
+    ):
+        anyio.run(main)
 
 
 # The SDK's own client, and the user inside a tool

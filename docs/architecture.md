@@ -173,6 +173,8 @@ The triggers protect against mistakes in the application. The database role that
 - **Hostnames:** `/mcp` answers only to the names in `MCP_ALLOWED_HOSTS`, and to browsers only from `CORS_ORIGINS`. This stops DNS rebinding, in which a website points its own domain at a local server.
 - **Startup:** FastAPI does not run the startup code of a nested application, so `lifespan` in `app/main.py` starts the MCP session manager.
 
+- **Limits:** `RateLimitMiddleware` allows 600 requests a minute for each user and 3,000 for each address. It runs before authentication, so floods with invalid tokens never reach the database. The limit for an address is higher because a whole evaluation can come from one. Like the login limits, counts are in memory for each server process. Requests over 64 KB are refused, and so are batches, which would get past the limits.
+
 ### Tools
 
 The eight tools contain no business rules. Each opens a database session, calls the same service function as the REST route, commits if it changed something, and returns the same response model. Tests compare the two interfaces.
@@ -181,7 +183,7 @@ The eight tools contain no business rules. Each opens a database session, calls 
 - **Cart changes:** `add_to_cart` has an `action`. Repeating `set` is safe, but repeating `add` adds more, so assistants are told to use `set` for retries and corrections.
 - **Orders:** `place_order` accepts only a `confirmation_id`. There is no argument such as `confirmed`, because the model could set it by itself. The [rules for confirmations](#orders) are those of the service. The descriptions tell the assistant to wait for the user, and the tool hints mark `place_order` and `cancel_order` as destructive, so that applications can ask the user themselves.
 - **Latest order:** `track_order` works without an ID, because an assistant in a new conversation does not know any.
-- **Errors:** the SDK reports failures only as text. `ToolServer` also returns a `code`, so that an assistant can react to `over_budget` differently from `restaurant_closed`. Crashes are logged, and the assistant learns only that the tool failed.
+- **Errors:** the SDK reports failures only as text. `ToolServer` returns JSON with a `code` as that text, so that an assistant can react to `over_budget` differently from `restaurant_closed`. Crashes are logged, and the assistant learns only that the tool failed. It is not sent as structured content, which must fit the tool's output schema. MCP Inspector checks that even for errors, and dropped such answers.
 - **Unknown arguments:** the SDK ignores them. `ToolServer` refuses the call, because a misspelled `allergens` would otherwise silently drop a safety filter.
 - **Untrusted text:** restaurant descriptions contain prompt injections and are never returned. Names are returned, and the server instructions tell the assistant to treat them as data. That is only advice to the model. The protection is that every rule is enforced by the services.
 

@@ -21,6 +21,19 @@ def test_origins_are_read_from_a_comma_separated_variable(
     assert Settings(_env_file=None).cors_origins == ["http://a.test", "http://b.test"]
 
 
+def test_mcp_limits_allow_a_whole_evaluation(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("USER", "IP"):
+        monkeypatch.delenv(f"MCP_REQUESTS_PER_MINUTE_PER_{name}", raising=False)
+    settings = Settings(_env_file=None)
+    # All 40 sample intents at once from one address, with 25 requests each.
+    assert settings.mcp_requests_per_minute_per_ip >= 40 * 25
+    assert settings.mcp_requests_per_minute_per_user >= 600
+
+    monkeypatch.setenv("MCP_REQUESTS_PER_MINUTE_PER_USER", "0")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
 def test_mcp_hosts_are_local_unless_configured(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
     local = ["localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*"]

@@ -19,7 +19,7 @@ def _get_rate_limiter(request: Request) -> RateLimiter:
     return request.app.state.rate_limiter
 
 
-def _get_client_ip(request: Request) -> str:
+def get_client_ip(request: Request) -> str:
     """Return the address to count attempts against."""
     host = request.client.host if request.client else "unknown"
     try:
@@ -36,7 +36,7 @@ def _get_client_ip(request: Request) -> str:
 
 SettingsDep = Annotated[Settings, Depends(_get_app_settings)]
 RateLimiterDep = Annotated[RateLimiter, Depends(_get_rate_limiter)]
-ClientIp = Annotated[str, Depends(_get_client_ip)]
+ClientIp = Annotated[str, Depends(get_client_ip)]
 
 
 def forbid_caching(response: Response) -> None:

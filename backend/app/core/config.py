@@ -40,6 +40,11 @@ class Settings(BaseSettings):
         "127.0.0.1:*",
     ]
 
+    # Limits for /mcp. The one for an address is higher, because many evaluation users, or
+    # everyone behind the same proxy, can share an address.
+    mcp_requests_per_minute_per_user: Annotated[int, Field(gt=0)] = 600
+    mcp_requests_per_minute_per_ip: Annotated[int, Field(gt=0)] = 3000
+
     postgres_user: str = "twiggy"
     postgres_password: SecretStr = SecretStr("")
     postgres_db: str = "twiggy_genie"

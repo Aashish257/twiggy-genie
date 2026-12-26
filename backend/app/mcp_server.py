@@ -8,6 +8,7 @@ import uuid
 from typing import Any
 
 from anyio import to_thread
+from fastapi import status
 from mcp.server import MCPServer
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
@@ -18,14 +19,21 @@ from mcp.types import CallToolResult, TextContent
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
-from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app.api.dependencies import get_client_ip
 from app.authentication import AuthenticatedUser, authenticate
 from app.core.config import Settings
+from app.core.rate_limit import Limit, RateLimitedError, RateLimiter
+from app.core.tokens import InvalidTokenError, read_access_token
 from app.refusals import Code, RefusedError
 from app.safety import ProfileIncompleteError
 
 MCP_PATH = "/mcp"
+# The largest real request is under 2 KB. The SDK would read up to 4 MB.
+MAX_REQUEST_BYTES = 64 * 1024
 INSTRUCTIONS = """\
 Help the signed-in user order food from restaurants in India.
 
@@ -112,12 +120,10 @@ class ToolServer(MCPServer):
 
 
 def _fail(code: Code, message: str) -> CallToolResult:
-    failure = Failure(code=code, message=message)
-    return CallToolResult(
-        content=[TextContent(type="text", text=failure.model_dump_json())],
-        structured_content=failure.model_dump(mode="json"),
-        is_error=True,
-    )
+    # JSON, but as text. Structured content must fit the tool's output schema, which describes
+    # only success, and strict clients such as MCP Inspector would drop the whole answer.
+    text = Failure(code=code, message=message).model_dump_json()
+    return CallToolResult(content=[TextContent(type="text", text=text)], is_error=True)
 
 
 def _describe(error: ValidationError) -> str:
@@ -146,14 +152,55 @@ def create_mcp_server(engine: Engine, settings: Settings) -> MCPServer:
     )
 
 
-def create_mcp_app(server: MCPServer, settings: Settings) -> Starlette:
+class RateLimitMiddleware:
+    """Limits how often each user and each address can send requests to /mcp.
+
+    It runs before authentication, so that floods with invalid tokens never reach the database.
+    """
+
+    def __init__(self, app: ASGIApp, settings: Settings) -> None:
+        self._app = app
+        self._settings = settings
+        self._limiter = RateLimiter(window_seconds=60)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            self._limiter.take(*self._limits(Request(scope)))
+        except RateLimitedError as error:
+            message = f"Too many requests. Try again in {error.retry_after} seconds"
+            # As a JSON-RPC error, because clients do not show the assistant any other body.
+            response = JSONResponse(
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": message}},
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                headers={"Retry-After": str(error.retry_after)},
+            )
+            await response(scope, receive, send)
+            return
+        await self._app(scope, receive, send)
+
+    def _limits(self, request: Request) -> list[Limit]:
+        settings = self._settings
+        limits = [Limit(("ip", get_client_ip(request)), settings.mcp_requests_per_minute_per_ip)]
+        scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() == "bearer":
+            try:
+                user_id = read_access_token(token, settings)
+            except InvalidTokenError:
+                return limits  # It will get a 401 response.
+            limits.append(Limit(("user", str(user_id)), settings.mcp_requests_per_minute_per_user))
+        return limits
+
+
+def create_mcp_app(server: MCPServer, settings: Settings) -> ASGIApp:
     """Return the web app for /mcp. It must be created before server.session_manager is used."""
-    return server.streamable_http_app(
+    app = server.streamable_http_app(
         streamable_http_path=MCP_PATH,
         stateless_http=True,
         json_response=True,
+        max_request_body_size=MAX_REQUEST_BYTES,
         # Stops a website from reaching this server through a hostname that it controls.
         transport_security=TransportSecuritySettings(
             allowed_hosts=settings.mcp_allowed_hosts, allowed_origins=settings.cors_origins
         ),
     )
+    return RateLimitMiddleware(app, settings)
