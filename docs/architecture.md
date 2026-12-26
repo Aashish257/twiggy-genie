@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, placing, tracking and cancelling orders, and an authenticated MCP server with tools for search, menus, the cart and orders, and a client for language models exist. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, placing, tracking and cancelling orders, and an authenticated MCP server with tools for search, menus, the cart and orders, a client for language models, and an assistant that cannot place orders yet exist. Everything else below is planned.
 
 ## Components
 
@@ -190,7 +190,7 @@ The eight tools contain no business rules. Each opens a database session, calls 
 
 ## Language models
 
-`app/llm` sends a conversation to a language model and returns its answer. It is not an agent: it never runs tools and remembers no conversation. Nothing uses it yet.
+`app/llm` sends a conversation to a language model and returns its answer. It is not an agent: it never runs tools and remembers no conversation. [Genie](#genie) does both.
 
 ```text
 LlmClient ──> provider 1 ──(failure)──> provider 2 ──> Reply
@@ -206,6 +206,34 @@ LlmClient ──> provider 1 ──(failure)──> provider 2 ──> Reply
 - **Conversation:** the caller sends the whole conversation each time, so any provider can continue it. Gemini requires its signature on tool calls. It is kept with the call, sent back only to Gemini, and replaced by the value that Google documents when another provider made the call.
 - **Models:** `app/llm/models.py` lists the models that may be used, all with a free tier. There is no default, and any other model stops the backend at startup.
 - **Records:** each reply has the provider, model, latency, tokens, and what the tokens would cost on a paid plan. Logs contain the same facts, but never keys, conversations or the text of provider errors. Tokens of failed attempts are not counted.
+
+## Genie
+
+`app/agent` is the assistant behind `POST /api/chat`. It connects to `/mcp` over HTTP with the user's own token, like any other MCP client, and has no other access to carts or orders.
+
+```text
+message ──> model ──> tool calls? ──no──> reply
+              ^            │yes
+              └── result ──┴── Guard ──> MCP server
+```
+
+- **The model suggests and code decides.** `Guard` checks every tool call. The prompt is only advice, because a model can ignore it.
+- **No orders:** `place_order` is not offered to the model, the LLM client drops answers that ask for it anyway, and `Guard` refuses it. This stays until code can check that the user approved.
+- **Known dishes only:** a dish can be added only after a menu showed it in the same conversation. This stops invented IDs.
+- **Allergies and diets** that the model sends as filters are added to every later search. A new one also makes earlier menus invalid. Allergies cannot be removed within a conversation.
+- **Repeats:** an identical call is refused within one message, so that a confused model cannot add a dish twice.
+- **Limits:** 8 model calls, 12 tool calls and 90 seconds for one message. Stopping gives a fixed text, not another model call. Tool calls in the last allowed answer are not run, because no model could report them.
+- **Unknown outcomes:** if the connection breaks or time runs out during a tool call, the history says that it may have worked.
+- **History** is kept by the server, and clients cannot send one, because it could contain invented approvals. What was said is always kept. Older tool results are dropped beyond 8,000 characters. Another user's conversation looks like one that does not exist.
+- **Database connections:** the endpoint returns its connection before it waits for the model. Otherwise a few waiting chats could take all of them, and the tools would get none.
+- **Logs** contain the status, tool names, tokens and estimated cost, but never the conversation or the token.
+
+Known limits:
+
+- Conversations are in memory. They are lost on restart and not shared between server processes.
+- Code does not check what the reply claims. `tools` in the response and the cart itself show what really happened.
+- Price limits and other wishes from the conversation depend on the model. Only the profile's budget is enforced.
+- `cancel_order` depends on the prompt to ask the user first.
 
 ## Evaluation users
 

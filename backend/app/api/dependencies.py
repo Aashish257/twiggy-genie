@@ -67,3 +67,14 @@ def _get_current_user(
 
 
 CurrentUser = Annotated[AuthenticatedUser, Depends(_get_current_user)]
+
+
+def _get_access_token(
+    _: CurrentUser,  # Checks the token first.
+    credentials: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
+) -> str:
+    return credentials.credentials
+
+
+# The signed-in user's own token, for calling the MCP server as that user.
+AccessToken = Annotated[str, Depends(_get_access_token)]

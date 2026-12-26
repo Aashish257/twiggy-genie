@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session
 # Set before importing app.main, which builds the app and needs a signing secret.
 # Environment variables win over .env, so tests never use the real secret.
 os.environ["JWT_SECRET"] = "test-only-secret-at-least-32-bytes"
+# No test may use a real model, even if .env has one.
+os.environ["LLM_PROVIDERS"] = "mock"
 
 from app.core.config import Settings
 from app.db.models import Cart, Dish, Restaurant, User

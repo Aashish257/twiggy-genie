@@ -27,6 +27,17 @@ class Code(StrEnum):
     ORDER_NOT_FOUND = "order_not_found"
     ORDER_NOT_CANCELLABLE = "order_not_cancellable"
 
+    # From Genie, not from the services.
+    CONVERSATION_NOT_FOUND = "conversation_not_found"
+    CONVERSATION_BUSY = "conversation_busy"
+    CONVERSATION_FULL = "conversation_full"
+    ORDERING_DISABLED = "ordering_disabled"
+    DISH_NOT_SEEN = "dish_not_seen"
+    REPEATED_CALL = "repeated_call"
+    TOO_MANY_CALLS = "too_many_calls"
+    TOOL_FAILED = "tool_failed"
+    TOOL_NOT_RUN = "tool_not_run"
+
 
 class RefusedError(Exception):
     """The request was refused, and nothing has changed."""

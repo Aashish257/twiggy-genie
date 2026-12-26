@@ -74,6 +74,12 @@ class Settings(BaseSettings):
     llm_rest_seconds: Annotated[float, Field(ge=0, le=3600)] = 30
     llm_max_output_tokens: Annotated[int, Field(ge=1, le=32_768)] = 2048
 
+    # Genie. The user's token is sent to this address, so it must be this backend.
+    agent_mcp_url: Annotated[str, Field(pattern="^https?://")] = "http://localhost:8000/mcp"
+    # Limits for one message from the user.
+    agent_max_model_calls: Annotated[int, Field(ge=1, le=20)] = 8
+    agent_turn_seconds: Annotated[float, Field(gt=0, le=600)] = 90
+
     # Moves orders on automatically. Each time is counted from the previous step.
     order_simulator_enabled: bool = True
     order_simulator_interval_seconds: Seconds = 1

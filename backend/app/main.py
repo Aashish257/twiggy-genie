@@ -1,10 +1,13 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx2
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.agent.conversation import ConversationStore
+from app.agent.genie import Genie
 from app.api.errors import (
     hashing_busy_response,
     profile_incomplete_response,
@@ -18,6 +21,7 @@ from app.core.passwords import HashingBusyError
 from app.core.rate_limit import RateLimitedError, RateLimiter
 from app.db.health import DatabaseProbe
 from app.db.session import create_db_engine
+from app.llm.setup import create_llm_client
 from app.mcp_server import MCP_PATH, create_mcp_app, create_mcp_server
 from app.mcp_tools import register_tools
 from app.refusals import RefusedError
@@ -37,7 +41,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
         simulator.start()
     # A nested app's own startup never runs, so start the MCP server here.
-    async with app.state.mcp_server.session_manager.run():
+    async with httpx2.AsyncClient() as llm_http, app.state.mcp_server.session_manager.run():
+        app.state.genie = Genie(create_llm_client(settings, llm_http), settings)
         yield
     if simulator is not None:
         simulator.stop()
@@ -50,6 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Twiggy Genie API", lifespan=lifespan)
     app.state.settings = settings
     app.state.rate_limiter = RateLimiter()
+    app.state.conversations = ConversationStore()
     app.state.db_engine = create_db_engine(settings)
     app.state.database_probe = DatabaseProbe(settings)
     app.add_middleware(

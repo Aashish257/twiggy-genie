@@ -77,8 +77,8 @@ class Diner:
     ) -> None:
         self._api = api
         body = {"diet": diet, "allergens": allergens or [], "city": "Pune"}
-        token = api.post("/api/eval/token", json=body).json()["token"]
-        self._headers = {"Authorization": f"Bearer {token}"}
+        self.token = api.post("/api/eval/token", json=body).json()["token"]
+        self._headers = {"Authorization": f"Bearer {self.token}"}
 
     def patch_profile(self, **changes: object) -> None:
         response = self._api.patch("/api/profile", json=changes, headers=self._headers)

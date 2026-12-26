@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 5 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. AI assistants can do all of this through the eight tools of the MCP server, from search to cancelling an order. The backend can talk to language models from three providers, but no agent uses them yet.
+> **Status:** Milestone 5 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. AI assistants can do all of this through the eight tools of the MCP server, from search to cancelling an order. Genie, the assistant, understands requests in plain language and fills the cart, but cannot place orders yet.
 
 ## Objectives
 
@@ -109,6 +109,7 @@ Open <http://localhost:5173>. The page shows `Backend: Connected` when it can re
 | `GET /api/orders`       | List your orders, newest first | `200`                                                      |
 | `GET /api/orders/{id}`  | Track an order                | `200`, or `404`                                             |
 | `POST /api/orders/{id}/cancel` | Cancel an order        | `200` with the order, `404`, or `409` if it is too late     |
+| `POST /api/chat`        | Talk to Genie: `{"message": "..."}` | `200` with the reply, `404`, `409` or `429`         |
 
 Signup and login take a JSON `email` and `password`. They can also return `422` for invalid input, `429` after too many attempts, or `503` when the server is busy. Send the token to protected endpoints, such as the profile, as `Authorization: Bearer <token>`. They return `401` without a valid one.
 
@@ -288,7 +289,7 @@ npx -y @modelcontextprotocol/inspector@2.21.0 --cli http://localhost:8000/mcp --
 
 ### Choosing language models
 
-No agent uses the models yet. By default, `LLM_PROVIDERS` is `mock`, which works offline and needs no key. To use real models:
+Genie uses these models. By default, `LLM_PROVIDERS` is `mock`, which works offline and needs no key. To use real models:
 
 1. Create a key for one or more providers. The links are in `.env.example`.
 2. In `.env`, set each provider's key and model, then list the providers in the order to try them:
@@ -308,6 +309,40 @@ If a provider reaches its limit, fails or gives an unusable answer, the next one
 - **Cost:** that file lists only models with a free tier, checked on 26 December 2026. A provider can still charge an account that has billing turned on.
 - **Limits:** free tiers are small. Groq documents 10 requests and 8,000 tokens a minute, and 100 requests a day, for each of its two models.
 - **Privacy:** Google may use free-tier conversations to improve its products. Do not send real personal data.
+
+### Talking to Genie
+
+Send a message with the same token as for the other endpoints:
+
+```bash
+curl -X POST http://localhost:8000/api/chat -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"message": "Add a rice dish for at most 300 rupees"}'
+```
+
+```json
+{"conversation_id": "7f43...", "status": "answered", "reply": "I have added Jeera Rice...",
+ "tools": [{"name": "search_restaurants", "code": null}], "model_calls": 4, "retry_after": null}
+```
+
+To continue, send the `conversation_id` with the next message, such as "Make it two". The server keeps the history. **Genie cannot place orders yet.**
+
+| `status`            | Meaning                                                                          |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `answered`          | Genie answered or asked a question                                               |
+| `step_limit`, `timed_out` | It took too many steps or too long. The cart may have changed               |
+| `model_unavailable` | No language model answered. `retry_after` can say how many seconds to wait       |
+| `tools_unavailable` | The MCP server cannot be reached. Check `AGENT_MCP_URL`                          |
+
+- `tools` lists what Genie really did. A `code` says why a tool did not work.
+- A message has 1 to 1,000 characters. Each user can send 60 in 15 minutes, and each address 600.
+- `404` means that the conversation does not exist, and `409` that it is still being answered or has reached 30 messages.
+- Conversations are forgotten after two hours without a message, and when the backend restarts.
+
+With a real model in `.env` and the backend running on port 8000, this has a short conversation and checks the cart after each step. It uses about 10 model calls:
+
+```bash
+cd backend && .venv/bin/python -m app.agent.smoke
+```
 
 ## Database
 
@@ -358,6 +393,8 @@ Docker Compose and both applications read the `.env` file at the repository root
 | `GROQ_MODEL`, `GEMINI_MODEL`, `CLOUDFLARE_MODEL` | Backend | None                   | Needed for each listed provider. Only models in `backend/app/llm/models.py` |
 | `LLM_TIMEOUT_SECONDS`, `LLM_REST_SECONDS` | Backend | `30`, `30`                     | How long one provider may take, and how long it rests after a failure |
 | `LLM_MAX_OUTPUT_TOKENS` | Backend      | `2048`                                        | Longest answer, including hidden reasoning                           |
+| `AGENT_MCP_URL`     | Backend          | `http://localhost:8000/mcp`                   | This backend's own MCP server. It receives users' tokens             |
+| `AGENT_MAX_MODEL_CALLS`, `AGENT_TURN_SECONDS` | Backend | `8`, `90`                  | Limits for answering one message                                     |
 | `ORDER_SIMULATOR_ENABLED` | Backend     | `true`                                        | Whether orders move on automatically                                 |
 | `ORDER_SIMULATOR_INTERVAL_SECONDS` | Backend | `1`                                      | How often to look for orders whose next step is due                  |
 | `ORDER_ACCEPTED_AFTER_SECONDS`, `ORDER_PREPARING_AFTER_SECONDS`, `ORDER_OUT_FOR_DELIVERY_AFTER_SECONDS`, `ORDER_DELIVERED_AFTER_SECONDS` | Backend | `15`, `15`, `60`, `90` | Time from the previous step, from above 0 to 86400 |
