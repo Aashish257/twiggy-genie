@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 4 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. AI assistants can search restaurants, read menus and edit the cart through the MCP server. It has no order tools yet.
+> **Status:** Milestone 4 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. AI assistants can do all of this through the eight tools of the MCP server, from search to cancelling an order.
 
 ## Objectives
 
@@ -218,6 +218,12 @@ AI assistants connect to `http://localhost:8000/mcp` with the Streamable HTTP tr
 | `get_menu`           | Lists the dishes of one restaurant that the user can safely eat                           |
 | `add_to_cart`        | Changes the cart. `action` is `add` (default), `set`, `remove` or `clear`                 |
 | `view_cart`          | Shows the cart with current prices, the total, the budget and any problems                |
+| `preview_order`      | Shows what would be ordered and returns a `confirmation_id`. Orders nothing               |
+| `place_order`        | Orders what a `confirmation_id` describes, or asks for a second confirmation              |
+| `track_order`        | Shows an order, or the latest one if `order_id` is left out                               |
+| `cancel_order`       | Cancels an order that is not out for delivery yet                                         |
+
+**The assistant must show the preview and wait for the user to agree in a new message before it calls `place_order`.** Above ₹2,000 it must do so twice. The tool descriptions say this, but the server cannot check that a person agreed. An application that runs an assistant must not let it preview and place an order in the same turn.
 
 A refused call has `isError: true` and a `code` and `message`, such as `over_budget`. The codes are the same as in the REST API, plus `invalid_arguments` and `restaurant_not_found`.
 

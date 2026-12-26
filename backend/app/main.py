@@ -66,7 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(api_router)
 
     app.state.mcp_server = create_mcp_server(app.state.db_engine, settings)
-    register_tools(app.state.mcp_server, app.state.db_engine)
+    register_tools(app.state.mcp_server, app.state.db_engine, settings.order_simulation)
     # One exact path. Mounting at "/" would also take over the API's 404 responses.
     app.add_route(MCP_PATH, create_mcp_app(app.state.mcp_server, settings))
     return app

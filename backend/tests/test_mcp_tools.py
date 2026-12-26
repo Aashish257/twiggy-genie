@@ -10,44 +10,9 @@ from sqlalchemy import update
 
 from app import cart, catalog
 from app.db.models import Dish, Restaurant
-from tests.support import INJECTION, Customer, change_catalog, in_parallel
+from tests.support import INJECTION, Assistant, change_catalog, in_parallel
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("saved_catalog")]
-
-
-class Assistant(Customer):
-    """An AI assistant that acts for a user, who can also use the REST API."""
-
-    def rpc(self, method: str, **params: object) -> dict:
-        response = self._api.post(
-            "/mcp",
-            json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
-            headers=self._headers
-            | {
-                "Host": "localhost",
-                "Accept": "application/json, text/event-stream",
-                "MCP-Protocol-Version": "2025-11-25",
-            },
-        )
-        assert response.status_code == 200, response.text
-        return response.json()["result"]
-
-    def call(self, tool: str, **arguments: object) -> dict:
-        """Call a tool, and check that the text for the model matches the data."""
-        result = self.rpc("tools/call", name=tool, arguments=arguments)
-        assert json.loads(result["content"][0]["text"]) == result["structuredContent"]
-        return result
-
-    def use(self, tool: str, **arguments: object) -> dict:
-        result = self.call(tool, **arguments)
-        assert not result.get("isError"), result
-        return result["structuredContent"]
-
-    def refused(self, tool: str, **arguments: object) -> dict:
-        result = self.call(tool, **arguments)
-        assert result["isError"] is True, result
-        assert set(result["structuredContent"]) == {"code", "message"}
-        return result["structuredContent"]
 
 
 @pytest.fixture
@@ -68,7 +33,16 @@ def tools(alice: Assistant) -> dict[str, dict]:
 
 
 def test_every_tool_is_described(tools: dict[str, dict]) -> None:
-    assert list(tools) == ["search_restaurants", "get_menu", "add_to_cart", "view_cart"]
+    assert list(tools) == [
+        "search_restaurants",
+        "get_menu",
+        "add_to_cart",
+        "view_cart",
+        "preview_order",
+        "place_order",
+        "track_order",
+        "cancel_order",
+    ]
     for tool in tools.values():
         assert len(tool["description"]) > 40
         assert "\n  " not in tool["description"]  # No indentation from the source code.
@@ -81,6 +55,10 @@ def test_every_tool_is_described(tools: dict[str, dict]) -> None:
         "get_menu": True,
         "add_to_cart": False,
         "view_cart": True,
+        "preview_order": False,
+        "place_order": False,
+        "track_order": True,
+        "cancel_order": False,
     }
 
 
@@ -297,7 +275,7 @@ def test_malformed_arguments(alice: Assistant, tool: str, arguments: dict, part:
 
 
 def test_unknown_tool(alice: Assistant) -> None:
-    result = alice.rpc("tools/call", name="place_order", arguments={})
+    result = alice.rpc("tools/call", name="refund_order", arguments={})
     assert result["isError"] is True
 
 

@@ -4,6 +4,7 @@ The user always comes from the access token, and never from an argument.
 """
 
 import inspect
+import uuid
 from collections.abc import Callable
 from typing import Annotated, Literal, Self
 
@@ -14,11 +15,18 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from app import cart, catalog
+from app import cart, catalog, orders
 from app.api.fields import DishId, RestaurantId
 from app.api.routes.cart import CartResponse, Quantity
+from app.api.routes.orders import (
+    ConfirmationResponse,
+    OrderResponse,
+    PlacementResponse,
+    PlaceOrderRequest,
+)
 from app.api.routes.restaurants import MenuPage, RestaurantPage
 from app.catalog import MenuFilters, RestaurantFilters
+from app.lifecycle import Simulation
 from app.mcp_server import current_user_id
 from app.refusals import Code, RefusedError
 
@@ -26,6 +34,19 @@ READS = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 CHANGES = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
 )
+PREVIEWS = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
+)
+# Apps can ask the user before running these. Repeating one with the same ID changes nothing.
+ORDERS = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
+)
+PREVIEW_DESCRIPTION = """\
+Check the cart and show what would be ordered. This does not order anything.
+
+Show the user the restaurant, dishes, quantities, total, address and delivery time, and ask
+whether to order. Then stop and wait for their answer. The confirmation_id is valid until
+expires_at, and only while the cart, prices and address stay the same."""
 
 
 class MenuRequest(MenuFilters):
@@ -66,7 +87,22 @@ class CartChange(BaseModel):
         return self
 
 
-def register_tools(server: MCPServer, engine: Engine) -> None:
+class TrackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    order_id: Annotated[
+        uuid.UUID | None,
+        Field(description="From place_order. Leave it out for the user's latest order"),
+    ] = None
+
+
+class CancelRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    order_id: Annotated[uuid.UUID, Field(description="From place_order or track_order")]
+
+
+def register_tools(server: MCPServer, engine: Engine, simulation: Simulation) -> None:
     @server.tool(annotations=READS)
     @_one_argument_per_field
     def search_restaurants(filters: RestaurantFilters) -> RestaurantPage:
@@ -122,6 +158,65 @@ def register_tools(server: MCPServer, engine: Engine) -> None:
         """Show the user's cart at current prices. Any problems listed must be fixed to order."""
         with Session(engine) as session:
             return CartResponse.model_validate(cart.get_cart(session, current_user_id()))
+
+    @server.tool(annotations=PREVIEWS, description=PREVIEW_DESCRIPTION)
+    def preview_order() -> ConfirmationResponse:
+        with Session(engine) as session:
+            confirmation = orders.preview_order(session, current_user_id())
+            session.commit()
+            return ConfirmationResponse.model_validate(confirmation)
+
+    @server.tool(annotations=ORDERS)
+    @_one_argument_per_field
+    def place_order(request: PlaceOrderRequest) -> PlacementResponse:
+        """Order what the user approved. Call this only after the user has explicitly agreed.
+
+        They must agree in a new message, after seeing the details of this confirmation_id.
+        Never call this in the same turn as preview_order, and never agree for the user.
+
+        If result is "placed", the order is made. If it is "second_confirmation_required",
+        nothing is ordered yet, because the total is above 2,000 rupees. Show the details
+        again, wait for the user to agree again, and then send the new confirmation_id.
+
+        If the answer was lost, repeat the same confirmation_id. It never orders twice. If
+        the confirmation is expired or stale, preview again and ask the user again.
+        """
+        with Session(engine) as session:
+            placement = orders.place_order(
+                session, current_user_id(), request.confirmation_id, simulation
+            )
+            session.commit()
+            return PlacementResponse.build(placement)
+
+    @server.tool(annotations=READS)
+    @_one_argument_per_field
+    def track_order(request: TrackRequest) -> OrderResponse:
+        """Show an order's status, when it reached each step, and whether it can be cancelled.
+
+        The steps are placed, accepted, preparing, out_for_delivery and delivered.
+        """
+        with Session(engine) as session:
+            user_id = current_user_id()
+            if request.order_id is not None:
+                order = orders.get_order(session, user_id, request.order_id)
+            elif latest := orders.list_orders(session, user_id, limit=1, offset=0).orders:
+                [order] = latest
+            else:
+                raise RefusedError(Code.ORDER_NOT_FOUND, "You have no orders yet")
+            return OrderResponse.model_validate(order)
+
+    @server.tool(annotations=ORDERS)
+    @_one_argument_per_field
+    def cancel_order(request: CancelRequest) -> OrderResponse:
+        """Cancel an order for good. Call this only after the user explicitly asks for it.
+
+        If it is not clear which order they mean, use track_order and ask them first. An order
+        that is out for delivery can no longer be cancelled. Repeating this is safe.
+        """
+        with Session(engine) as session:
+            order = orders.cancel_order(session, current_user_id(), request.order_id, simulation)
+            session.commit()
+            return OrderResponse.model_validate(order)
 
 
 def _one_argument_per_field[Request: BaseModel, Result](

@@ -1,10 +1,10 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, Depends, Query, Response, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from app import orders
 from app.api.dependencies import CurrentUser, SettingsDep, forbid_caching
@@ -22,7 +22,10 @@ router = APIRouter(
 class PlaceOrderRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    confirmation_id: uuid.UUID
+    confirmation_id: Annotated[
+        uuid.UUID,
+        Field(description="From the latest preview or second confirmation the user approved"),
+    ]
 
 
 class PageRequest(BaseModel):
@@ -105,6 +108,21 @@ class SecondConfirmationResponse(BaseModel):
     confirmation: ConfirmationResponse
 
 
+Placed = Annotated[PlacedResponse | SecondConfirmationResponse, Field(discriminator="result")]
+
+
+class PlacementResponse(RootModel[Placed]):
+    # MCP requires the schema of a result to say that it is an object.
+    model_config = ConfigDict(json_schema_extra={"type": "object"})
+
+    @classmethod
+    def build(cls, placement: orders.Placement) -> Self:
+        if placement.order is None:
+            confirmation = ConfirmationResponse.model_validate(placement.confirmation)
+            return cls(SecondConfirmationResponse(confirmation=confirmation))
+        return cls(PlacedResponse(order=OrderResponse.model_validate(placement.order)))
+
+
 @router.post("/preview", response_model=ConfirmationResponse)
 def preview_order(user: CurrentUser, session: SessionDep) -> orders.ConfirmationView:
     confirmation = orders.preview_order(session, user.id)
@@ -133,19 +151,16 @@ def place_order(
     user: CurrentUser,
     session: SessionDep,
     settings: SettingsDep,
-) -> Annotated[PlacedResponse | SecondConfirmationResponse, Field(discriminator="result")]:
+) -> Placed:
     placement = orders.place_order(
         session, user.id, body.confirmation_id, settings.order_simulation
     )
     session.commit()
     if placement.order is None:
         response.status_code = status.HTTP_202_ACCEPTED
-        return SecondConfirmationResponse(
-            confirmation=ConfirmationResponse.model_validate(placement.confirmation)
-        )
-    if placement.is_repeat:
+    elif placement.is_repeat:
         response.status_code = status.HTTP_200_OK
-    return PlacedResponse(order=OrderResponse.model_validate(placement.order))
+    return PlacementResponse.build(placement).root
 
 
 @router.get("")

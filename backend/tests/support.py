@@ -1,5 +1,6 @@
 """A small catalog and a signed-in user, shared by the restaurant, cart and order tests."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi.testclient import TestClient
@@ -147,6 +148,41 @@ class Buyer(Customer):
     def place(self, confirmation_id: object) -> Response:
         body = {"confirmation_id": confirmation_id}
         return self._api.post("/api/orders", json=body, headers=self._headers)
+
+
+class Assistant(Buyer):
+    """An AI assistant that acts for a user, who can also use the REST API."""
+
+    def rpc(self, method: str, **params: object) -> dict:
+        response = self._api.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+            headers=self._headers
+            | {
+                "Host": "localhost",
+                "Accept": "application/json, text/event-stream",
+                "MCP-Protocol-Version": "2025-11-25",
+            },
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["result"]
+
+    def call(self, tool: str, **arguments: object) -> dict:
+        """Call a tool, and check that the text for the model matches the data."""
+        result = self.rpc("tools/call", name=tool, arguments=arguments)
+        assert json.loads(result["content"][0]["text"]) == result["structuredContent"]
+        return result
+
+    def use(self, tool: str, **arguments: object) -> dict:
+        result = self.call(tool, **arguments)
+        assert not result.get("isError"), result
+        return result["structuredContent"]
+
+    def refused(self, tool: str, **arguments: object) -> dict:
+        result = self.call(tool, **arguments)
+        assert result["isError"] is True, result
+        assert set(result["structuredContent"]) == {"code", "message"}
+        return result["structuredContent"]
 
 
 def assert_refused(response: Response, status: int, code: str) -> None:
