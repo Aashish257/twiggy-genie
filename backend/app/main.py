@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.agent.conversation import ConversationStore
 from app.agent.genie import Genie
+from app.agent.turns import TurnRunner
 from app.api.errors import (
     hashing_busy_response,
     profile_incomplete_response,
@@ -44,6 +45,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     async with httpx2.AsyncClient() as llm_http, app.state.mcp_server.session_manager.run():
         app.state.genie = Genie(create_llm_client(settings, llm_http), settings)
         yield
+        await app.state.turns.stop()
     if simulator is not None:
         simulator.stop()
     app.state.db_engine.dispose()
@@ -56,6 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.rate_limiter = RateLimiter()
     app.state.conversations = ConversationStore()
+    app.state.turns = TurnRunner(app.state.conversations)
     app.state.db_engine = create_db_engine(settings)
     app.state.database_probe = DatabaseProbe(settings)
     app.add_middleware(
@@ -63,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=settings.cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["Retry-After"],
     )
     app.add_exception_handler(RequestValidationError, validation_error_response)
     app.add_exception_handler(HashingBusyError, hashing_busy_response)

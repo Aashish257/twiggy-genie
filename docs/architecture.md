@@ -1,18 +1,18 @@
 # Architecture
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, placing, tracking and cancelling orders, and an authenticated MCP server with tools for search, menus, the cart and orders, a client for language models, and an assistant that orders after the user approves exist. Everything else below is planned.
+Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, placing, tracking and cancelling orders, and an authenticated MCP server with tools for search, menus, the cart and orders, a client for language models, an assistant that orders after the user approves, and a website for all of this exist. Everything else below is planned.
 
 ## Components
 
 | Component  | Technology                      | Responsibility                                        |
 | ---------- | ------------------------------- | ----------------------------------------------------- |
-| Frontend   | React, TypeScript, Vite         | Conversational ordering interface                     |
+| Frontend   | React, TypeScript, Vite         | Website: chat, cart, orders and profile               |
 | Backend    | FastAPI                         | Commerce APIs, recommendations and safety guardrails  |
 | MCP server | Official Python MCP SDK         | Exposes ordering capabilities to the agent as tools   |
 | LLM client | HTTPX2                          | Talks to Groq, Gemini and Cloudflare Workers AI       |
 | Database   | PostgreSQL 16, SQLAlchemy, Alembic | Persistence, data access and schema migrations        |
 | Local dev  | Docker Compose                  | Runs the services together                            |
-| Tests      | Pytest, Vitest                  | Backend and frontend tests                            |
+| Tests      | Pytest, Vitest, Playwright      | Backend, frontend and browser tests                   |
 
 ## Principles
 
@@ -232,14 +232,43 @@ message ──> model ──> tool calls? ──no──> reply
 - **Database connections:** the endpoint returns its connection before it waits for the model. Otherwise a few waiting chats could take all of them, and the tools would get none.
 - **Logs** contain the status, tool names, tokens and estimated cost, but never the conversation or the token.
 
+### Streaming
+
+`POST /api/chat/stream` sends each step while it happens, and then the reply.
+
+- **Checked before shown:** the reply is sent in one piece, after its prices, times and order statuses were verified. Showing the model's words while it writes would show mistakes that are then taken back.
+- **Runs once:** `TurnRunner` answers each message in its own task, which does not depend on a connection. The browser chooses a `message_id`, and the same user and ID always lead to the same turn. Reusing an ID for other text is refused.
+- **Interruptions:** a turn remembers its events, so a browser that lost its connection follows it again from the beginning with a `GET`, which cannot start anything. Finished turns are kept for two hours, and at most 1,000 of them.
+- **Early errors:** problems such as a busy conversation or too many messages are found before the stream starts, so they have normal status codes.
+- **Review order button:** it creates the same question as asking Genie, but in code. The checks for allergies and budgets from the conversation therefore apply, and ordering works while no language model does.
+- **Not sent:** the confirmation ID. A browser cannot approve anything except through the conversation.
+
 Known limits:
 
-- Conversations are in memory. They are lost on restart and not shared between server processes.
+- Conversations and turns are in memory. They are lost on restart and not shared between server processes.
 - The check of the reply compares numbers, not meaning. It cannot notice a real price on the wrong dish.
 - Spending limits and allergies are read from clear phrases only. Other wishes, such as spice level, depend on the model.
 - Allergies are read from English phrases such as "allergic to", "sesame allergy" and "sesame-free". Other wordings, such as "sesame makes me ill" or only "also sesame" in a later message, count only if the model sends them as a filter.
 - An unknown word after "allergic to" is treated as an allergy, so a misread message can block a conversation. The user then has to start a new one.
 - Approval words are English and a few Hindi ones. The fixed texts are only in English.
+
+## Website
+
+`frontend/src` is one React application. It keeps no rules of its own: prices, limits and permissions always come from the backend.
+
+| Path                 | Page                                                    |
+| -------------------- | ------------------------------------------------------- |
+| `/login`, `/signup`  | The only pages without a login                          |
+| `/`                  | Chat, with the cart beside it or, on a phone, over it   |
+| `/orders`            | Tracking and cancelling                                 |
+| `/profile`           | Diet, allergies, address and budget                     |
+
+- **Session:** the token is in `sessionStorage`, so it belongs to one tab and is gone when the tab closes. A script injected into the page could read it, which an `HttpOnly` cookie would prevent. Cookies would need protection against cross-site requests in every endpoint, so this is left for later. React escapes all text, and the site loads no scripts from elsewhere.
+- **Ended session:** any `401` leads to the login page. The conversation and unsent text are kept for the same user, and deleted if somebody else logs in or the user logs out.
+- **Lost connection:** once a message may have arrived, the browser only asks for its answer. If the backend does not know the message, the user decides whether to send it again, and it keeps its ID.
+- **Approval:** a new question puts the focus on its heading, never on a button, so a double click or Enter cannot approve the second question. Changing the cart hides the buttons of an old preview. The order service would refuse it anyway.
+- **Orders** are read again every 5 seconds while one is on its way and the tab is visible.
+- **Accessibility:** the browser tests check every page with axe, on a desktop and a phone size.
 
 ## Evaluation users
 

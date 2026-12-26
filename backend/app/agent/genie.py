@@ -10,9 +10,11 @@ from the user answers it, and code reads that answer:
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 
 import httpx2
 
@@ -62,6 +64,14 @@ WAITING = refusal(
 )
 
 
+# Receives the steps of a turn while it runs, for showing them to the user.
+Report = Callable[..., None]
+
+
+def _ignore(name: str, **data: Any) -> None:
+    pass
+
+
 class Status(StrEnum):
     ANSWERED = "answered"
     STEP_LIMIT = "step_limit"
@@ -100,6 +110,18 @@ class Turn:
     tokens: int = 0
     estimated_cost_usd: Decimal = Decimal(0)
     retry_after: int | None = None  # Seconds, when the model is unavailable.
+    pending: Pending | None = None  # The question that the answer asks, if any.
+    report: Report = _ignore
+
+    def start_tool(self, name: str) -> None:
+        self.report("tool_started", step=len(self.tools), tool=name)
+
+    def finish_tool(self, name: str, result: ToolResult) -> None:
+        detail = None if result.data is None else summaries.outcome(name, result.data)
+        self.report(
+            "tool_finished", step=len(self.tools), tool=name, code=result.code, detail=detail
+        )
+        self.tools.append(ToolUse(name, result.code))
 
     def count(self, reply: Reply) -> None:
         if reply.usage is not None:
@@ -120,24 +142,41 @@ class Genie:
         self._turn_seconds = settings.agent_turn_seconds
         self._mcp_transport = mcp_transport
 
-    async def answer(self, conversation: Conversation, text: str, token: str) -> Turn:
+    async def answer(
+        self,
+        conversation: Conversation,
+        text: str,
+        token: str,
+        report: Report = _ignore,
+        *,
+        is_review: bool = False,
+    ) -> Turn:
         """Answer the user's message, and add both to the conversation.
 
         The token decides whose cart and orders the tools use. The model never sees it.
+        With is_review, the user pressed a button to order the cart, so no model is needed.
         """
+        turn = Turn(report=report)
+        await self._answer(conversation, text, token, turn, is_review)
+        turn.pending = conversation.pending
+        return turn
+
+    async def _answer(
+        self, conversation: Conversation, text: str, token: str, turn: Turn, is_review: bool
+    ) -> None:
         conversation.start_turn(text)
-        turn = Turn()
         pending = conversation.pending
-        said = Answer.OTHER if pending is None else read_answer(text, pending.action)
+        is_answer = pending is not None and not is_review
+        said = read_answer(text, pending.action) if is_answer else Answer.OTHER
         if said is Answer.UNCLEAR:
             _say(conversation, turn, summaries.UNCLEAR)
-            return turn
+            return
         if said is Answer.NO:
             conversation.pending = None
             unknown = pending.may_have_happened
             declined = summaries.DECLINED_UNKNOWN if unknown else summaries.DECLINED[pending.action]
             _say(conversation, turn, declined)
-            return turn
+            return
         if said is Answer.OTHER:
             # A later "yes" could answer something else, so the question must be asked again.
             conversation.pending = None
@@ -145,7 +184,7 @@ class Genie:
             conversation.remember_limits(text)
             if conversation.unknown_allergies != known_before:
                 _say(conversation, turn, _cannot_check(conversation))
-                return turn
+                return
 
         is_connected = False
         try:
@@ -156,6 +195,8 @@ class Genie:
                 is_connected = True
                 if said is Answer.YES:
                     await _carry_out(pending, conversation, tools, turn)
+                elif is_review:
+                    await _review(conversation, tools, turn)
                 else:
                     await self._run_loop(conversation, tools, turn)
         except TimeoutError:
@@ -178,7 +219,6 @@ class Genie:
             turn.tokens,
             turn.estimated_cost_usd,
         )
-        return turn
 
     async def _run_loop(self, conversation: Conversation, tools: McpTools, turn: Turn) -> None:
         rules = PROMPT + tools.instructions
@@ -187,6 +227,7 @@ class Genie:
         guard = Guard(conversation, tools.changing)
         while turn.model_calls < self._max_model_calls:
             turn.model_calls += 1
+            turn.report("thinking")
             system = Message(
                 Role.SYSTEM, f"{rules}\n{conversation.describe_limits()}{correction}"
             )
@@ -226,8 +267,9 @@ class Genie:
             if turn.model_calls == self._max_model_calls:
                 break  # Nobody could tell the user what these calls did.
             for call in reply.message.tool_calls:
+                turn.start_tool(call.name)
                 result = await _run_tool(call, conversation, tools, guard)
-                turn.tools.append(ToolUse(call.name, result.code))
+                turn.finish_tool(call.name, result)
                 conversation.messages.append(
                     Message(Role.TOOL, result.text, tool_call_id=call.id)
                 )
@@ -278,6 +320,23 @@ async def _prepare_cancellation(
     return WAITING
 
 
+async def _review(conversation: Conversation, tools: McpTools, turn: Turn) -> None:
+    """Preview the cart with every check that also applies when the model asks for it."""
+    call = ToolCall("review", "preview_order", {})
+    turn.start_tool(call.name)
+    result = await _run_tool(call, conversation, tools, Guard(conversation, tools.changing))
+    turn.finish_tool(call.name, result)
+    if conversation.pending is not None:
+        _ask(conversation, turn)
+    elif result.code == Code.ALLERGY_NOT_VERIFIABLE:
+        _say(conversation, turn, _cannot_check(conversation))
+    elif result.code == Code.TOOL_FAILED:
+        _say(conversation, turn, "I could not check your cart. Nothing was ordered. Try again.")
+    else:
+        message = json.loads(result.text)["message"].rstrip(".")
+        _say(conversation, turn, f"This cart cannot be ordered yet. {message}.")
+
+
 async def _carry_out(
     pending: Pending, conversation: Conversation, tools: McpTools, turn: Turn
 ) -> None:
@@ -291,8 +350,9 @@ async def _carry_out(
         arguments = {"confirmation_id": pending.details["confirmation_id"]}
     else:
         name, arguments = "cancel_order", {"order_id": pending.details["id"]}
+    turn.start_tool(name)
     result = await tools.call(name, arguments)
-    turn.tools.append(ToolUse(name, result.code))
+    turn.finish_tool(name, result)
     if result.code == Code.TOOL_FAILED:
         # Keep the question. Both tools can be repeated without doing anything twice.
         pending.may_have_happened = True

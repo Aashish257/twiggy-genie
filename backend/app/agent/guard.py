@@ -140,15 +140,15 @@ async def find_conflict(
     if limit is not None and total > limit:
         return refusal(
             Code.OVER_BUDGET,
-            f"The total of {total} rupees is above the {limit} rupees that the user allowed."
-            " Ask whether to change the cart or the limit",
+            f"The total of {total} rupees is above the limit of {limit} rupees from this"
+            " conversation. Change the cart or the limit",
         )
     limit = conversation.max_price
     if limit is not None:
         if names := [i["name"] for i in preview["items"] if Decimal(i["unit_price"]) > limit]:
             return refusal(
                 Code.OVER_BUDGET,
-                f"Above the user's limit of {limit} rupees for one dish: {', '.join(names)}",
+                f"Above the limit of {limit} rupees for one dish: {', '.join(names)}",
             )
     if not conversation.allergens and conversation.diet is None:
         return None
@@ -172,8 +172,8 @@ async def find_conflict(
     if names := [item["name"] for item in preview["items"] if item["dish_id"] not in allowed]:
         return refusal(
             Code.DISH_NOT_ALLOWED,
-            "These dishes conflict with an allergy or diet that the user mentioned:"
-            f" {', '.join(names)}. Ask whether to remove or replace them",
+            "These dishes conflict with an allergy or diet from this conversation:"
+            f" {', '.join(names)}. Remove or replace them",
         )
     return None
 

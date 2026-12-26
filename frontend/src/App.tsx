@@ -1,34 +1,25 @@
-import { useEffect, useState } from 'react'
-import { checkHealth } from './api/health'
-
-const STATUS_TEXT = {
-  checking: 'Checking…',
-  connected: 'Connected',
-  unavailable: 'Unavailable',
-}
+import { Navigate, Route, Routes } from 'react-router'
+import Layout from './components/Layout'
+import RequireSession from './components/RequireSession'
+import AuthPage from './pages/AuthPage'
+import ChatPage from './pages/ChatPage'
+import OrdersPage from './pages/OrdersPage'
+import ProfilePage from './pages/ProfilePage'
 
 export default function App() {
-  const [status, setStatus] = useState<keyof typeof STATUS_TEXT>('checking')
-
-  useEffect(() => {
-    const controller = new AbortController()
-
-    checkHealth(controller.signal).then(
-      () => {
-        if (!controller.signal.aborted) setStatus('connected')
-      },
-      () => {
-        if (!controller.signal.aborted) setStatus('unavailable')
-      },
-    )
-
-    return () => controller.abort()
-  }, [])
-
   return (
-    <main>
-      <h1>Twiggy Genie</h1>
-      <p role="status">Backend: {STATUS_TEXT[status]}</p>
-    </main>
+    <Routes>
+      {/* The keys stop one form from keeping the password that was typed into the other. */}
+      <Route path="/login" element={<AuthPage key="login" />} />
+      <Route path="/signup" element={<AuthPage key="signup" isSignup />} />
+      <Route element={<RequireSession />}>
+        <Route element={<Layout />}>
+          <Route index element={<ChatPage />} />
+          <Route path="/orders" element={<OrdersPage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   )
 }

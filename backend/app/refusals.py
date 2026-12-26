@@ -31,6 +31,8 @@ class Code(StrEnum):
     CONVERSATION_NOT_FOUND = "conversation_not_found"
     CONVERSATION_BUSY = "conversation_busy"
     CONVERSATION_FULL = "conversation_full"
+    TURN_NOT_FOUND = "turn_not_found"
+    MESSAGE_ID_REUSED = "message_id_reused"
     APPROVAL_REQUIRED = "approval_required"
     ALLERGY_NOT_VERIFIABLE = "allergy_not_verifiable"
     DISH_NOT_SEEN = "dish_not_seen"

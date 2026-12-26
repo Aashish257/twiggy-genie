@@ -67,6 +67,19 @@ def ask(pending: Pending, *, with_address: bool = True) -> str:
     return "\n".join([title, "", *lines, "", question])
 
 
+def outcome(tool: str, data: dict[str, Any]) -> str | None:
+    """What a tool found, in a few words, for the list of steps that the user sees."""
+    if tool == "search_restaurants":
+        return _count(data["total"], "restaurant")
+    if tool == "get_menu":
+        return f"{_plain(data['restaurant']['name'])}, {_count(data['total'], 'dish', 'dishes')}"
+    if tool in ("add_to_cart", "view_cart", "preview_order"):
+        return f"Total {rupees(data['total'])}"
+    if tool in ("track_order", "cancel_order"):
+        return _words(data["status"]).capitalize()
+    return None
+
+
 def ordered(order: dict[str, Any]) -> str:
     return "\n".join(
         [
@@ -101,6 +114,10 @@ def rupees(amount: str | Decimal) -> str:
 def _plain(text: str) -> str:
     """Keep a name on one line, so that it cannot look like a part of the summary."""
     return " ".join(text.split())
+
+
+def _count(number: int, one: str, many: str | None = None) -> str:
+    return f"{number} {one if number == 1 else many or one + 's'}"
 
 
 def _words(status: str) -> str:

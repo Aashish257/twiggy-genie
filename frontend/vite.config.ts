@@ -22,6 +22,7 @@ export default defineConfig(({ mode }) => {
     },
     test: {
       environment: 'jsdom',
+      include: ['src/**/*.test.{ts,tsx}'], // Playwright runs the ones in e2e.
     },
   }
 })

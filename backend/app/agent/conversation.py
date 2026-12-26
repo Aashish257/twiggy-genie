@@ -118,6 +118,16 @@ class ConversationStore:
         # The one that was used longest ago comes first.
         self._conversations: OrderedDict[uuid.UUID, Conversation] = OrderedDict()
 
+    def get(self, user_id: uuid.UUID, id: uuid.UUID) -> Conversation:
+        """Return the user's conversation for reading, also while it is being answered."""
+        conversation = self._conversations.get(id)
+        # The same answer for both, so that nobody can find out which IDs exist.
+        if conversation is None or conversation.user_id != user_id:
+            raise RefusedError(
+                Code.CONVERSATION_NOT_FOUND, "Conversation not found. Start a new one"
+            )
+        return conversation
+
     @contextmanager
     def use(self, user_id: uuid.UUID, id: uuid.UUID | None) -> Iterator[Conversation]:
         """Give one request the user's conversation, or a new one if there is no ID."""
@@ -128,12 +138,7 @@ class ConversationStore:
             conversation = Conversation(user_id)
             self._conversations[conversation.id] = conversation
         else:
-            conversation = self._conversations.get(id)
-            # The same answer for both, so that nobody can find out which IDs exist.
-            if conversation is None or conversation.user_id != user_id:
-                raise RefusedError(
-                    Code.CONVERSATION_NOT_FOUND, "Conversation not found. Start a new one"
-                )
+            conversation = self.get(user_id, id)
             if conversation.is_busy:
                 raise RefusedError(
                     Code.CONVERSATION_BUSY, "Genie is still answering your last message"

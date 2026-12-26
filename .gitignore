@@ -34,6 +34,8 @@ npm-debug.log*
 dist/
 build/
 coverage/
+test-results/
+playwright-report/
 
 # Raw dataset: everything in data/ stays local except its README
 /data/*

@@ -2,7 +2,7 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 5 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. AI assistants can do all of this through the eight tools of the MCP server, from search to cancelling an order. Genie, the assistant, understands requests in plain language and fills the cart. It places and cancels orders after the user approves.
+> **Status:** Milestone 5 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. AI assistants can do all of this through the eight tools of the MCP server, from search to cancelling an order. Genie, the assistant, understands requests in plain language and fills the cart. It places and cancels orders after the user approves. The website has pages for signing up, chatting with Genie beside a live cart, orders and the profile.
 
 ## Objectives
 
@@ -22,7 +22,7 @@ An MCP-powered AI food ordering agent with conversational ordering, secure comme
 | Agent tools       | Official Python MCP SDK         |
 | Language models   | Groq, Gemini, Cloudflare Workers AI |
 | Local environment | Docker Compose                  |
-| Testing           | Pytest, Vitest                  |
+| Testing           | Pytest, Vitest, Playwright      |
 
 ## Repository layout
 
@@ -36,7 +36,7 @@ scripts/    Development and data scripts
 
 ## Getting started
 
-You need Python 3.12 with `venv`, Node.js 22.12 or later with npm, and Docker with Docker Compose. On Ubuntu 24.04, `sudo apt-get install python3.12-venv` adds `venv` support.
+You need Python 3.12 with `venv`, Node.js 22.22 or later with npm, and Docker with Docker Compose. On Ubuntu 24.04, `sudo apt-get install python3.12-venv` adds `venv` support.
 
 Install everything from the repository root:
 
@@ -86,7 +86,7 @@ cd backend && .venv/bin/uvicorn app.main:app --reload --port 8000 --no-proxy-hea
 cd frontend && npm run dev
 ```
 
-Open <http://localhost:5173>. The page shows `Backend: Connected` when it can reach the API. The API docs are at <http://localhost:8000/docs>.
+Open <http://localhost:5173>. Create an account, fill in your profile, and ask Genie for food. The API docs are at <http://localhost:8000/docs>.
 
 | Endpoint                | Purpose                       | Responses                                                   |
 | ----------------------- | ----------------------------- | ----------------------------------------------------------- |
@@ -110,6 +110,9 @@ Open <http://localhost:5173>. The page shows `Backend: Connected` when it can re
 | `GET /api/orders/{id}`  | Track an order                | `200`, or `404`                                             |
 | `POST /api/orders/{id}/cancel` | Cancel an order        | `200` with the order, `404`, or `409` if it is too late     |
 | `POST /api/chat`        | Talk to Genie: `{"message": "..."}` | `200` with the reply, `404`, `409` or `429`         |
+| `POST /api/chat/stream` | The same, showing each step while it happens | `200` with events, `404`, `409` or `429`   |
+| `GET /api/chat/turns/{message_id}` | Follow an answer again after a lost connection | `200` with events, or `404`   |
+| `GET /api/chat/{conversation_id}` | Read a conversation | `200`, or `404`                                             |
 
 Signup and login take a JSON `email` and `password`. They can also return `422` for invalid input, `429` after too many attempts, or `503` when the server is busy. Send the token to protected endpoints, such as the profile, as `Authorization: Bearer <token>`. They return `401` without a valid one.
 
@@ -321,10 +324,10 @@ curl -X POST http://localhost:8000/api/chat -H "Authorization: Bearer $TOKEN" \
 
 ```json
 {"conversation_id": "7f43...", "status": "answered", "reply": "I have added Jeera Rice...",
- "tools": [{"name": "search_restaurants", "code": null}], "model_calls": 4, "retry_after": null, "awaiting": null}
+ "tools": [{"name": "search_restaurants", "code": null}], "model_calls": 4, "retry_after": null, "awaiting": null, "question": null}
 ```
 
-To continue, send the `conversation_id` with the next message, such as "Make it two". The server keeps the history. **Genie orders or cancels only after you say "yes" in a new message.** `awaiting` in the response is `order`, `cancellation` or `null`, and says what a "yes" would approve. Above ₹2,000, Genie asks twice. "OK" is not enough, and any other message drops the question. If you name an allergy that the menus do not record, such as sesame, Genie says so and offers no food in that conversation.
+To continue, send the `conversation_id` with the next message, such as "Make it two". The server keeps the history. **Genie orders or cancels only after you say "yes" in a new message.** `awaiting` in the response is `order`, `cancellation` or `null`, and says what a "yes" would approve. `question` has the details: items, total, address and delivery time. Above ₹2,000, Genie asks twice. "OK" is not enough, and any other message drops the question. If you name an allergy that the menus do not record, such as sesame, Genie says so and offers no food in that conversation.
 
 | `status`            | Meaning                                                                          |
 | ------------------- | -------------------------------------------------------------------------------- |
@@ -338,6 +341,30 @@ To continue, send the `conversation_id` with the next message, such as "Make it 
 - A message has 1 to 1,000 characters. Each user can send 60 in 15 minutes, and each address 600.
 - `404` means that the conversation does not exist, and `409` that it is still being answered or has reached 30 messages.
 - Conversations are forgotten after two hours without a message, and when the backend restarts.
+
+#### Showing the steps
+
+`POST /api/chat/stream` answers with server-sent events. Choose a new UUID as the `message_id` of each message:
+
+```bash
+curl -N -X POST http://localhost:8000/api/chat/stream -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d "{\"message\": \"Add a rice dish\", \"message_id\": \"$(python3 -c 'import uuid; print(uuid.uuid4())')\"}"
+```
+
+| Event           | Meaning                                                                   |
+| --------------- | ------------------------------------------------------------------------- |
+| `started`       | The `conversation_id` and `message_id`                                    |
+| `thinking`      | The model is working                                                      |
+| `tool_started`  | Genie uses a tool                                                         |
+| `tool_finished` | The tool has answered. `code` says why it refused, and `detail` what it found |
+| `reply`         | The last event: the same content as the answer of `POST /api/chat`        |
+| `failed`        | The last event if something went wrong                                    |
+
+- The text of the reply comes in one piece, because its prices and times are checked before anyone sees it.
+- Closing the connection does not stop the answer. Follow it again with `GET /api/chat/turns/{message_id}`.
+- Sending the same `message_id` again never runs Genie twice.
+- `{"action": "review_order"}` instead of a `message` asks for approval of the cart. It does not need a language model.
 
 With a real model in `.env` and the backend running on port 8000, this has a short conversation and checks the cart and orders. One test user places an order and cancels it again. It uses about 12 model calls:
 
@@ -370,10 +397,13 @@ PostgreSQL applies `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` only w
 | Backend tests    | `backend/`  | `.venv/bin/pytest` |
 | Database tests   | `backend/`  | `.venv/bin/pytest -m integration` |
 | Frontend tests   | `frontend/` | `npm test`         |
+| Browser tests    | `frontend/` | `npm run test:e2e` |
 | Frontend lint    | `frontend/` | `npm run lint`     |
 | Type check and production build | `frontend/` | `npm run build`    |
 
 The database tests need PostgreSQL running. Tests that write data create a temporary database and drop it afterwards, so the configured database is not modified. The default backend tests do not.
+
+The browser tests also need PostgreSQL running, and once `npx playwright install --with-deps chromium-headless-shell`. They start their own backend and website on ports 8055 and 5175, with a temporary database, a small test menu and a scripted language model, so they use no quota. They run one at a time, on a desktop and a phone size.
 
 ## Configuration
 
