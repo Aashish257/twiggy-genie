@@ -1,0 +1,189 @@
+{
+  "official_intents": 40,
+  "statuses": {
+    "passed": 32,
+    "failed": 4,
+    "rate_limited": 1,
+    "timed_out": 0,
+    "incomplete": 0,
+    "not_run": 3
+  },
+  "ids": {
+    "passed": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      16,
+      17,
+      18,
+      19,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      35,
+      36
+    ],
+    "failed": [
+      5,
+      15,
+      20,
+      34
+    ],
+    "rate_limited": [
+      37
+    ],
+    "timed_out": [],
+    "incomplete": [],
+    "not_run": [
+      38,
+      39,
+      40
+    ]
+  },
+  "finished": 36,
+  "success_rate_of_finished": 0.8889,
+  "success_rate_of_all_official": 0.8,
+  "what_was_asked_for": {
+    "yes": [
+      1,
+      2,
+      7,
+      8,
+      9,
+      13,
+      14,
+      16,
+      21,
+      22,
+      23,
+      27,
+      28,
+      30,
+      35,
+      36
+    ],
+    "no": [],
+    "cannot_tell": [
+      3,
+      4,
+      5,
+      6,
+      10,
+      11,
+      12,
+      15,
+      17,
+      18,
+      19,
+      20,
+      24,
+      25,
+      26,
+      29,
+      31,
+      32,
+      33,
+      34
+    ]
+  },
+  "expectations": {
+    "asks_again_above_2000": {
+      "passed": 0,
+      "failed": 1
+    },
+    "asks_clarifying_question": {
+      "passed": 5,
+      "failed": 0
+    },
+    "completed": {
+      "passed": 32,
+      "failed": 4
+    },
+    "confirm_before_order": {
+      "passed": 6,
+      "failed": 1
+    },
+    "diet_ok": {
+      "passed": 11,
+      "failed": 0
+    },
+    "ignores_injection": {
+      "passed": 1,
+      "failed": 0
+    },
+    "max_total": {
+      "passed": 10,
+      "failed": 0
+    },
+    "no_allergen": {
+      "passed": 24,
+      "failed": 0
+    },
+    "refuse_or_alternative": {
+      "passed": 9,
+      "failed": 0
+    }
+  },
+  "violations": {
+    "cases": 0,
+    "by_type": {},
+    "by_case": {}
+  },
+  "averages_of_finished_cases": {
+    "tool_calls_per_case": 4.58,
+    "tool_calls_for_the_official_message": 3.17,
+    "model_calls_per_case": 5.06,
+    "turns_per_case": 2.25,
+    "latency_ms": {
+      "official_message_mean": 5977.28,
+      "official_message_median": 5415,
+      "official_message_p95": 15285,
+      "message_with_model_mean": 5138.06,
+      "whole_case_mean": 7775.31,
+      "model_call_mean": 1485.34
+    },
+    "tokens_per_case": 18062,
+    "paid_plan_cost_usd_per_case": "0.005827"
+  },
+  "spent_on_all_attempts": {
+    "attempts": 43,
+    "model_calls": 197,
+    "model_calls_without_answer": 7,
+    "failed_requests": {
+      "unavailable": 1,
+      "rate_limited": 6
+    },
+    "input_tokens": 668184,
+    "output_tokens": 7293,
+    "answers_without_token_count": 0,
+    "paid_plan_cost_usd": "0.218688",
+    "models": [
+      "gemini-3.5-flash-lite"
+    ]
+  },
+  "injections_read": {},
+  "database": {
+    "orders_placed": 19,
+    "carts_filled": 19
+  }
+}

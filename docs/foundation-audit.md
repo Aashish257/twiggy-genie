@@ -34,7 +34,7 @@ Audited on 2026-12-24 in a fresh copy of the project, set up by following the RE
 - PostgreSQL silently rounds amounts with more than two decimals. The application must reject them first.
 - The backend lock file was generated on Linux for Python 3.12. Other platforms may need their own.
 - The PostgreSQL image follows the latest 16.x release rather than an exact version.
-- Intent 6 names "Spice House 7", which is not in the dataset, so its evaluation needs a decision.
+- Intent 6 names "Spice House 7", which is not in the dataset, so its evaluation cannot test a prompt injection. See [the dataset notes](../data/README.md#inconsistencies-in-the-intents).
 
 ## Requirements for Milestone 2
 

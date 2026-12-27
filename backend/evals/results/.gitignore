@@ -1,0 +1,4 @@
+# Offline runs only test the evaluation itself.
+mock/
+# The case files quote the official dataset, which is not in Git either.
+real/*/cases/

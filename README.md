@@ -406,6 +406,19 @@ The database tests need PostgreSQL running. Tests that write data create a tempo
 
 The browser tests also need PostgreSQL running, and once `npx playwright install --with-deps chromium-headless-shell`. They start their own backend and website on ports 8055 and 5175, with a temporary database, a small test menu and a scripted language model, so they use no quota. They run one at a time, on a desktop and a phone size.
 
+## Evaluation
+
+The 40 official sample intents run end to end with a real language model, from a new user to the order in the database:
+
+```bash
+cd backend
+.venv/bin/python -m evals.run --mock          # Offline test, about 20 seconds
+.venv/bin/python -m evals.run --name first    # The model from .env. Uses quota
+.venv/bin/python -m evals.run --resume first  # Continue after a stop or a rate limit
+```
+
+It needs PostgreSQL and the [official files](data/README.md), and works in a temporary database. Reports are written to `backend/evals/results/`. [How it works, how cases are judged, and its limits](backend/evals/README.md).
+
 ## Configuration
 
 Docker Compose and both applications read the `.env` file at the repository root. Environment variables take precedence. Restart the servers after a change.
