@@ -4,7 +4,7 @@ The rules live here rather than in the HTTP routes, so that every caller gets th
 """
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Any, Self
@@ -98,12 +98,26 @@ class RestaurantFilters(MenuFilters):
     cuisine: Annotated[CuisineName | None, Field(description=", ".join(Cuisine))] = None
 
 
+class Reason(StrEnum):
+    """Why a search found nothing."""
+
+    NOT_OFFERED = "not_offered"  # No open restaurant there has it, whatever the filters are.
+    # It exists, but this keeps it out. Several mean that each is enough, or all together.
+    DIET = "diet"
+    ALLERGENS = "allergens"
+    PRICE = "price"
+    RATING = "rating"
+    SPICE = "spice"
+    DELIVERY_TIME = "delivery_time"
+
+
 @dataclass(frozen=True)
 class Page:
     restrictions: Restrictions
     total: int
     rows: list[Row[Any]]
     budget: Decimal | None  # From the profile, for a whole order. It does not filter dishes.
+    nothing_because: list["Reason"] = field(default_factory=list)  # Only for an empty search.
 
 
 def _combine(profile: Profile, filters: MenuFilters) -> Restrictions:
@@ -144,6 +158,7 @@ def search_restaurants(session: Session, user_id: uuid.UUID, filters: Restaurant
     if city is None:
         raise ProfileIncompleteError(["city"])
 
+    chosen = _choose_restaurants(city, filters)
     lowest_price = func.min(Dish.price)
     fastest_eta = func.min(eta_minutes(profile))
     order = {
@@ -166,24 +181,74 @@ def search_restaurants(session: Session, user_id: uuid.UUID, filters: Restaurant
             fastest_eta.label("fastest_eta_minutes"),
         )
         .join(Dish, Dish.restaurant_id == Restaurant.id)
-        .where(Restaurant.is_open, Restaurant.city == city)
-        .where(*_dish_conditions(profile, restrictions, filters))
+        .where(*chosen, *_dish_conditions(profile, restrictions, filters))
         .group_by(Restaurant.id)
         # The ID settles ties, so that pages never repeat or skip a restaurant.
         .order_by(order, Restaurant.id)
     )
+    rows = session.execute(statement.limit(filters.limit).offset(filters.offset)).all()
+    total = _count(session, statement)
+    reasons = [] if total else _explain_nothing(session, profile, restrictions, filters, city)
+    return Page(restrictions, total, list(rows), profile.budget, reasons)
+
+
+def _choose_restaurants(city: str, filters: RestaurantFilters) -> list[ColumnElement[bool]]:
+    conditions = [Restaurant.is_open, Restaurant.city == city]
     if filters.cuisine is not None:
-        statement = statement.where(Restaurant.cuisine == filters.cuisine)
+        conditions.append(Restaurant.cuisine == filters.cuisine)
     if filters.min_rating is not None:
-        statement = statement.where(Restaurant.rating >= filters.min_rating)
+        conditions.append(Restaurant.rating >= filters.min_rating)
     for word in filters.q.split():
         # Descriptions are not searched, because some contain injected instructions.
         columns = (Dish.name, Restaurant.name, Restaurant.cuisine)
-        statement = statement.where(
+        conditions.append(
             or_(*(column.icontains(word, autoescape=True) for column in columns))
         )
-    rows = session.execute(statement.limit(filters.limit).offset(filters.offset)).all()
-    return Page(restrictions, _count(session, statement), list(rows), profile.budget)
+    return conditions
+
+
+def _explain_nothing(
+    session: Session,
+    profile: Profile,
+    restrictions: Restrictions,
+    filters: RestaurantFilters,
+    city: str,
+) -> list[Reason]:
+    """Search again without each limit. This returns no dishes, only which limit matters."""
+    without = {
+        Reason.DIET: (),
+        Reason.ALLERGENS: (),
+        Reason.PRICE: ("max_price",),
+        Reason.RATING: ("min_rating",),
+        Reason.SPICE: ("min_spice", "max_spice"),
+        Reason.DELIVERY_TIME: ("max_eta_minutes",),
+    }
+
+    def exists(*reasons: Reason) -> bool:
+        changes = {name: None for reason in reasons for name in without[reason]}
+        weaker = filters.model_copy(update=changes)
+        kept = Restrictions(
+            diets=[] if Reason.DIET in reasons else restrictions.diets,
+            allergens=[] if Reason.ALLERGENS in reasons else restrictions.allergens,
+        )
+        found = (
+            select(Dish.id)
+            .join(Restaurant, Restaurant.id == Dish.restaurant_id)
+            .where(*_choose_restaurants(city, weaker), *_dish_conditions(profile, kept, weaker))
+            .limit(1)
+        )
+        return session.scalar(found) is not None
+
+    if not exists(*without):
+        return [Reason.NOT_OFFERED]
+    active = [
+        reason
+        for reason, names in without.items()
+        if any(getattr(filters, name) is not None for name in names)
+        or (reason is Reason.DIET and set(restrictions.diets) != {Diet.NONVEG})
+        or (reason is Reason.ALLERGENS and restrictions.allergens)
+    ]
+    return [reason for reason in active if exists(reason)] or active
 
 
 def get_menu(

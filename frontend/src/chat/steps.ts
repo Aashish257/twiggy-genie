@@ -20,6 +20,7 @@ const REASONS: Record<string, string> = {
   different_restaurant: 'your cart has dishes from another restaurant',
   dish_not_allowed: 'it conflicts with your diet or allergies',
   dish_not_seen: 'the menu must be read first',
+  limit_not_met: 'it is not within the delivery time or spice level that you set',
   not_deliverable: 'the restaurant does not deliver to you',
   order_not_cancellable: 'it is too late to cancel',
   order_not_found: 'there is no such order',

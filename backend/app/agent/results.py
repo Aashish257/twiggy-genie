@@ -23,10 +23,11 @@ from app.refusals import Code
 
 MAX_DISHES = 24
 # The user can act on these. The others are only between Genie and its tools.
-_REFUSALS = frozenset(
+EXPLAINED = frozenset(
     {
         Code.OVER_BUDGET,
         Code.DISH_NOT_ALLOWED,
+        Code.LIMIT_NOT_MET,
         Code.DIFFERENT_RESTAURANT,
         Code.RESTAURANT_CLOSED,
         Code.QUANTITY_LIMIT,
@@ -203,7 +204,7 @@ def _refusals(
             code = Code.ALLERGY_NOT_VERIFIABLE
             refusals.append(Refusal(tool=None, code=code, detail=None))
     for call in calls:
-        if call.result.code not in _REFUSALS:
+        if call.result.code not in EXPLAINED:
             continue
         message = json.loads(call.result.text)["message"]
         # Users do not know the IDs, so a message with one is not for them.

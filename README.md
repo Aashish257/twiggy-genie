@@ -335,7 +335,7 @@ To continue, send the `conversation_id` with the next message, such as "Make it 
 | `step_limit`, `timed_out` | It took too many steps or too long. The reply says whether the cart may have changed |
 | `model_unavailable` | No language model answered. `retry_after` can say how many seconds to wait       |
 | `tools_unavailable` | The MCP server cannot be reached. Check `AGENT_MCP_URL`                          |
-| `unverified`        | The model twice stated a price, time or order status that no tool returned       |
+| `unverified`        | The model twice stated a price, time or order status, and no tool returned anything |
 
 - `tools` lists what Genie really did. A `code` says why a tool did not work.
 - `results` holds what the tools returned: `dishes`, the `cart` with its `changes`, and `refusals`. Show facts from here, not from `reply`. The model's text only decides which dishes come first. `GET /api/chat/{conversation_id}` returns the same `results` with each answer.

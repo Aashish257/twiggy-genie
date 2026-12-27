@@ -30,8 +30,16 @@ logger = logging.getLogger(__name__)
 _NEEDS_REST = {Failure.RATE_LIMITED, Failure.TIMEOUT, Failure.UNAVAILABLE}
 
 
+EMPTY = "the answer is empty"
+
+
 class NoAnswerError(Exception):
     """Every provider failed or is resting."""
+
+    @property
+    def is_empty(self) -> bool:
+        """Whether a model answered, but with nothing."""
+        return any(EMPTY in str(failure) for failure in self.failures)
 
     def __init__(self, failures: tuple[ProviderError, ...], retry_after: int | None) -> None:
         super().__init__("; ".join(map(str, failures)) or "Every provider is resting")
@@ -136,7 +144,7 @@ def _check(message: Message, request: Request) -> BaseModel | None:
     if len(set(ids)) != len(ids):
         raise ValueError("two tool calls have the same ID")
     if not message.tool_calls and not message.content.strip():
-        raise ValueError("the answer is empty")
+        raise ValueError(EMPTY)
     if request.response_type is None:
         return None
     try:

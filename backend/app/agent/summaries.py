@@ -1,11 +1,12 @@
 """The texts for orders and cancellations. They are built from tool results, not by a model."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from decimal import Decimal
 from typing import Any
 
 from app.agent.approval import Action, Pending
 
+SHOWN = 3  # Dishes or restaurants in an answer from code.
 UNCLEAR = 'I need a clear answer, because this is final. Reply only "yes" or "no".'
 UNKNOWN = {
     Action.ORDER: (
@@ -65,6 +66,64 @@ def ask(pending: Pending, *, with_address: bool = True) -> str:
         lines.append(f"Deliver to: {_plain(details['delivery']['address'])}")
     lines.append(f"Estimated delivery: {details['eta_minutes']} minutes")
     return "\n".join([title, "", *lines, "", question])
+
+
+_LIMITS = {
+    "diet": "the diet",
+    "allergens": "the allergies",
+    "price": "the price limit",
+    "rating": "the lowest rating",
+    "spice": "the spice level",
+    "delivery_time": "the delivery time",
+}
+
+
+def explain_nothing(reasons: Iterable[str]) -> str:
+    """Say why a search found nothing. The search has checked these reasons."""
+    names = [_LIMITS[reason] for reason in _LIMITS if reason in set(reasons)]
+    if not names:
+        return "No open restaurant in this city offers it, whatever the limits are"
+    return f"It exists in this city, but this keeps it out: {', '.join(names)}"
+
+
+def from_results(calls: Sequence[tuple[str, dict[str, Any]]]) -> str:
+    """Answer with what the tools returned, for when the model has no usable answer."""
+    lines: list[str] = []
+    changes = [data for name, data in calls if name == "add_to_cart"]
+    if changes:
+        cart = changes[-1]
+        lines = ["This is your cart now:", *_lines(cart)] if cart["items"] else []
+        return "\n".join(lines or ["Your cart is empty now."])
+    menus = [data for name, data in calls if name == "get_menu" and data["dishes"]]
+    if menus:
+        menu = menus[-1]
+        for dish in menu["dishes"][:SHOWN]:
+            minutes = dish["eta_minutes"]
+            time = "" if minutes is None else f", {minutes} minutes"
+            lines.append(
+                f"- {_plain(dish['name'])}, {rupees(dish['price'])},"
+                f" spice level {dish['spice_level']}{time}"
+            )
+        title = f"{_plain(menu['restaurant']['name'])} has these dishes for you:"
+        return "\n".join([title, *lines, "Which one would you like?"])
+    searches = [data for name, data in calls if name == "search_restaurants"]
+    found = [data for data in searches if data["restaurants"]]
+    if searches and searches[0]["nothing_because"]:
+        reason = explain_nothing(searches[0]["nothing_because"])
+        lines.append(f"I found nothing for that. {reason}.")
+    if found:
+        names = [_plain(place["name"]) for place in found[-1]["restaurants"][:SHOWN]]
+        lines.append(f"These restaurants have other dishes for you: {', '.join(names)}.")
+        if len(lines) == 1:
+            lines = [f"These restaurants have dishes that fit: {', '.join(names)}."]
+        lines.append("Which menu would you like to see?")
+    elif lines:
+        lines.append("Would you like something else, or do you want to change a limit?")
+    carts = [data for name, data in calls if name == "view_cart"]
+    if not lines and carts:
+        cart = carts[-1]
+        lines = ["This is your cart:", *_lines(cart)] if cart["items"] else ["Your cart is empty."]
+    return "\n".join(lines or ["I have no good answer to that. What would you like to eat?"])
 
 
 def outcome(tool: str, data: dict[str, Any]) -> str | None:

@@ -8,7 +8,7 @@ from sqlalchemy import Row
 from app import catalog
 from app.api.dependencies import CurrentUser
 from app.api.fields import RestaurantId
-from app.catalog import MenuFilters, Page, RestaurantFilters
+from app.catalog import MenuFilters, Page, Reason, RestaurantFilters
 from app.db.models import Allergen, Diet, VegType
 from app.db.session import SessionDep
 
@@ -78,6 +78,7 @@ class PageResponse(BaseModel):
 
 class RestaurantPage(PageResponse):
     restaurants: list[RestaurantResult]
+    nothing_because: list[Reason]  # Checked by the search. Empty if it found something.
 
     @classmethod
     def build(cls, page: Page, filters: RestaurantFilters) -> Self:
@@ -88,6 +89,7 @@ class RestaurantPage(PageResponse):
             limit=filters.limit,
             offset=filters.offset,
             restaurants=[RestaurantResult.model_validate(row) for row in page.rows],
+            nothing_because=page.nothing_because,
         )
 
 

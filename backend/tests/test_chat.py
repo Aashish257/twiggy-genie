@@ -124,7 +124,7 @@ def test_ordering_over_several_messages(api: TestClient) -> None:
     user.say("Make it two")
     assert user.quantities() == {"D9004": 2}
     user.say("Actually, rice instead")
-    assert user.quantities() == {"D9001": 1}
+    assert user.quantities() == {"D9001": 2}  # Still two, although the model said nothing.
     assert user.say("Order it")["awaiting"] == "order"
     assert user.orders() == []
 
@@ -133,7 +133,7 @@ def test_ordering_over_several_messages(api: TestClient) -> None:
     assert said == ["I want noodles", "Make it two", "Actually, rice instead", "Order it"]
     assert_history_is_complete(last)
     # The model was given the real data, and not the token.
-    assert results(last)[-1]["total"] == "100.00"
+    assert results(last)[-1]["total"] == "200.00"
     assert user.token not in str(last)
 
 

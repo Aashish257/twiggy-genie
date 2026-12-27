@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from app.agent.approval import Pending
 from app.agent.language import asks_for_language, detect_language
 from app.agent.limits import read_limits
+from app.agent.wishes import Topic, read_wishes, without_times
 from app.llm.types import Message, Role
 from app.refusals import Code, RefusedError
 
@@ -39,6 +40,17 @@ class Conversation:
     # Spending limits that the user stated here, in rupees.
     max_total: Decimal | None = None
     max_price: Decimal | None = None
+    # The longest delivery time and the spice levels that the user accepts.
+    max_eta_minutes: int | None = None
+    min_spice: int | None = None
+    max_spice: int | None = None
+    # How many portions the user asked for. It is open until a dish was added that often, so
+    # that it also applies to a substitute.
+    quantity: int | None = None
+    is_quantity_open: bool = False
+    has_added: bool = False
+    # What the user was asked to make clear with the last answer.
+    asked: Topic | None = None
     # The budget for one order in the profile, as the last search returned it. The services
     # enforce it. This is only for the model.
     budget: str | None = None
@@ -74,7 +86,8 @@ class Conversation:
 
     def remember_limits(self, text: str) -> None:
         """Apply the limits and allergies in a message from the user."""
-        stated = read_limits(text)
+        self._remember_wishes(text)
+        stated = read_limits(without_times(text))
         if stated.removes_limits:
             self.max_total = self.max_price = None
         self.max_total = stated.max_total or self.max_total
@@ -84,6 +97,27 @@ class Conversation:
             self.allergens |= stated.allergens
             self.seen_dishes.clear()  # They were shown under weaker restrictions.
 
+    def _remember_wishes(self, text: str) -> None:
+        """Only clear words of the user change these. The model cannot."""
+        wishes = read_wishes(text, self.asked)
+        self.asked = wishes.unclear
+        before = (self.max_eta_minutes, self.min_spice, self.max_spice)
+        if wishes.forgets_time:
+            self.max_eta_minutes = None
+        self.max_eta_minutes = wishes.max_eta_minutes or self.max_eta_minutes
+        if wishes.forgets_spice or (wishes.min_spice, wishes.max_spice) != (None, None):
+            self.min_spice, self.max_spice = wishes.min_spice, wishes.max_spice
+        if before != (self.max_eta_minutes, self.min_spice, self.max_spice):
+            self.seen_dishes.clear()  # They were shown under other limits.
+        if wishes.quantity is not None:
+            self.quantity = wishes.quantity
+            # "Make it 3" sets the quantity of a dish that is in the cart, if there is one.
+            self.is_quantity_open = not (wishes.is_new_total and self.has_added)
+        elif wishes.is_other_quantity:
+            self.quantity, self.is_quantity_open = None, False
+        elif wishes.is_substitution and self.quantity is not None:
+            self.is_quantity_open = True
+
     def describe_limits(self) -> str:
         """For the model, so that it does not suggest what the code would refuse."""
         limits = []
@@ -91,6 +125,12 @@ class Conversation:
             limits.append(f"- The whole order costs at most {self.max_total} rupees.")
         if self.max_price is not None:
             limits.append(f"- One dish costs at most {self.max_price} rupees.")
+        if self.max_eta_minutes is not None:
+            limits.append(f"- Delivery takes at most {self.max_eta_minutes} minutes.")
+        if self.min_spice is not None:
+            limits.append(f"- Spice level {self.min_spice} or more.")
+        if self.max_spice is not None:
+            limits.append(f"- Spice level {self.max_spice} or less.")
         if self.allergens:
             limits.append(f"- No {', '.join(sorted(self.allergens))}.")
         if self.diet:
@@ -108,6 +148,15 @@ class Conversation:
         if limits:
             text += "The user set these limits in this conversation, and code enforces them:\n"
             text += "\n".join(limits) + "\n"
+            text += (
+                "They hold until the user changes them in clear words. If nothing fits, say so,"
+                " and ask whether to change one. Never change one yourself.\n"
+            )
+        if self.is_quantity_open:
+            text += (
+                f"The user wants {self.quantity} portions. Code adds that many, also of another"
+                " dish. If that is not possible, say why and ask how many they want instead.\n"
+            )
         if self.unknown_allergies:
             text += (
                 "The user has an allergy that the menus do not record, so no dish can be"

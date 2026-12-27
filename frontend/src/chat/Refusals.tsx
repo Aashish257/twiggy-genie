@@ -7,6 +7,10 @@ const REASONS: Record<string, { title: string; text: string }> = {
     title: 'Not suitable for you',
     text: 'It conflicts with your diet or allergies.',
   },
+  limit_not_met: {
+    title: 'Not within your limits',
+    text: 'It takes longer, or is more or less spicy, than you asked for.',
+  },
   allergy_not_verifiable: {
     title: 'Your allergy cannot be checked',
     text: 'The menus do not record it, so Genie offers no dishes in this conversation.',

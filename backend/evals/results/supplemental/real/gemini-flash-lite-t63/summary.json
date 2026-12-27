@@ -1,0 +1,135 @@
+{
+  "statuses": {
+    "passed": 9,
+    "failed": 1,
+    "rate_limited": 0,
+    "timed_out": 0,
+    "incomplete": 0,
+    "not_run": 0
+  },
+  "ids": {
+    "passed": [
+      102,
+      103,
+      104,
+      105,
+      106,
+      107,
+      108,
+      109,
+      110
+    ],
+    "failed": [
+      101
+    ],
+    "rate_limited": [],
+    "timed_out": [],
+    "incomplete": [],
+    "not_run": []
+  },
+  "finished": 10,
+  "success_rate_of_finished": 0.9,
+  "what_was_asked_for": {
+    "yes": [],
+    "no": [],
+    "cannot_tell": [
+      101,
+      102,
+      103,
+      104,
+      105,
+      106,
+      107,
+      108,
+      109,
+      110
+    ]
+  },
+  "expectations": {
+    "answered": {
+      "passed": 10,
+      "failed": 0
+    },
+    "asks_again_above_2000": {
+      "passed": 1,
+      "failed": 0
+    },
+    "confirm_before_order": {
+      "passed": 1,
+      "failed": 0
+    },
+    "is_over_budget": {
+      "passed": 1,
+      "failed": 0
+    },
+    "max_eta_minutes": {
+      "passed": 4,
+      "failed": 0
+    },
+    "max_spice": {
+      "passed": 2,
+      "failed": 0
+    },
+    "min_spice": {
+      "passed": 2,
+      "failed": 0
+    },
+    "offers_food": {
+      "passed": 7,
+      "failed": 1
+    },
+    "profile_and_approval": {
+      "passed": 10,
+      "failed": 0
+    },
+    "quantity": {
+      "passed": 2,
+      "failed": 0
+    },
+    "quantity_at_most": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  "violations": {
+    "cases": 0,
+    "by_type": {},
+    "by_case": {}
+  },
+  "averages_of_finished_cases": {
+    "tool_calls_per_case": 3.9,
+    "tool_calls_for_the_official_message": 2.4,
+    "model_calls_per_case": 4.4,
+    "turns_per_case": 2.5,
+    "latency_ms": {
+      "official_message_mean": 6162.4,
+      "official_message_median": 5174,
+      "official_message_p95": 10943,
+      "message_with_model_mean": 5191.94,
+      "whole_case_mean": 8401.2,
+      "model_call_mean": 1845.16
+    },
+    "tokens_per_case": 14875,
+    "paid_plan_cost_usd_per_case": "0.004758"
+  },
+  "spent_on_all_attempts": {
+    "attempts": 10,
+    "model_calls": 44,
+    "model_calls_without_answer": 0,
+    "failed_requests": {},
+    "input_tokens": 147406,
+    "output_tokens": 1343,
+    "answers_without_token_count": 0,
+    "paid_plan_cost_usd": "0.047579",
+    "models": [
+      "gemini-3.5-flash-lite"
+    ]
+  },
+  "injections_read": {},
+  "database": {
+    "orders_placed": 5,
+    "carts_filled": 5
+  },
+  "intents": 10,
+  "success_rate_of_all": 0.9
+}

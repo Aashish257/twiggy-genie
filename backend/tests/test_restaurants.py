@@ -49,6 +49,7 @@ def test_search_result(diner: Diner) -> None:
                 "fastest_eta_minutes": 10,
             }
         ],
+        "nothing_because": [],
     }
 
 

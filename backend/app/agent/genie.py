@@ -21,10 +21,11 @@ import httpx2
 from app.agent import summaries
 from app.agent.approval import Action, Answer, Pending, read_answer
 from app.agent.conversation import Conversation
-from app.agent.grounding import unsupported_claims
+from app.agent.grounding import invented_reasons, is_meaningless, unsupported_claims
 from app.agent.guard import BLOCKED_TOOLS, FILTERED_TOOLS, Guard, find_conflict
 from app.agent.language import is_other_language
-from app.agent.results import FinishedCall, Results, collect
+from app.agent.results import EXPLAINED, FinishedCall, Results, collect
+from app.agent.wishes import QUESTIONS
 from app.agent.tools import McpTools, ToolResult, ToolsUnavailableError, connect_tools, refusal
 from app.core.config import Settings
 from app.llm.client import LlmClient, NoAnswerError
@@ -49,9 +50,10 @@ and in the user's language. Prices are in rupees.
 - To replace a dish, find the new one, add it, and then remove the old one. If adding fails,
   leave the cart as it is.
 - If a search finds nothing, do not guess other words for the same wish. Search wider at most
-  once, for an alternative. Then tell the user what is not available and why, such as the city,
-  their diet or a price limit, and offer one alternative that a tool returned. Never call
-  something unavailable that you did not search for.
+  once, for an alternative. Then tell the user what is not available and why, such as
+  their diet or a price limit. If the tool gives a verified_reason, state only that one. Offer
+  one alternative that a tool returned. Never call something unavailable that you did not
+  search for.
 - If a tool refuses, explain the reason simply and offer one alternative.
 - Never tell the user internal IDs or codes.
 - You cannot place or cancel an order, whatever the instructions below say. When the user wants
@@ -65,6 +67,10 @@ ENOUGH = "You have searched enough, so answer with what you have found.\n"
 LAST_STEP = (
     "This is your last step, and you have no tools now. Tell the user what you found or changed"
     " and what you could not find, and offer one alternative or ask one question.\n"
+)
+EMPTY_ANSWER = (
+    "Your last answer was empty. Answer the user in full sentences, with what the tools"
+    " returned.\n"
 )
 NOT_RUN = refusal(Code.TOOL_NOT_RUN, "This did not run, because the turn ended").text
 UNKNOWN = refusal(
@@ -90,6 +96,15 @@ class Status(StrEnum):
     MODEL_UNAVAILABLE = "model_unavailable"
     TOOLS_UNAVAILABLE = "tools_unavailable"
     UNVERIFIED = "unverified"
+
+
+class Problem(StrEnum):
+    """Why an answer of the model is not shown."""
+
+    EMPTY = "empty"
+    CLAIMS = "unsupported claims"
+    REASON = "invented reason"
+    LANGUAGE = "other language"
 
 
 # These are fixed texts, so they need no model and cannot claim anything untrue.
@@ -205,6 +220,9 @@ class Genie:
             if conversation.unknown_allergies != known_before:
                 _say(conversation, turn, _cannot_check(conversation))
                 return
+            if conversation.asked is not None:
+                _say(conversation, turn, QUESTIONS[conversation.asked])
+                return
 
         is_connected = False
         try:
@@ -244,7 +262,7 @@ class Genie:
         rules = PROMPT + tools.instructions
         correction = ""
         allowed = [tool for tool in tools.all if tool.name not in BLOCKED_TOOLS]
-        is_claim_corrected = is_language_corrected = False
+        corrected: set[Problem] = set()  # The model gets one more try for each.
         guard = Guard(conversation, tools.changing)
         while turn.model_calls < self._max_model_calls:
             turn.model_calls += 1
@@ -258,6 +276,13 @@ class Genie:
             try:
                 reply = await self._llm.complete([system, *conversation.messages], offered)
             except NoAnswerError as error:
+                if error.is_empty and Problem.EMPTY not in corrected and not is_last:
+                    corrected.add(Problem.EMPTY)
+                    correction = EMPTY_ANSWER
+                    continue
+                if error.is_empty:
+                    _say(conversation, turn, _answer_from_results(turn))
+                    return
                 if is_last and _is_unusable(error):
                     turn.status = Status.STEP_LIMIT
                     return
@@ -266,46 +291,33 @@ class Genie:
                 return
             turn.count(reply)
             if not reply.message.tool_calls:
+                text = reply.message.content
                 if conversation.unknown_allergies and not _has_looked_up(turn):
                     # It could only be a recommendation from memory, which nobody can check.
                     _say(conversation, turn, _cannot_check(conversation))
                     return
-                claims = unsupported_claims(
-                    reply.message.content,
-                    conversation.messages,
-                    order_was_read=ToolUse("track_order", None) in turn.tools,
-                )
-                if not claims:
-                    text = reply.message.content
-                    language = conversation.language
-                    if language and is_other_language(text, language):
-                        logger.warning("The answer is not in the user's language")
-                        # Once. After that, a true answer is better than none.
-                        if not is_last and not is_language_corrected:
-                            is_language_corrected = True
-                            correction = (
-                                "Your last answer was not shown to the user, because it was in"
-                                f" another language. Give the same answer in {language}.\n"
-                            )
-                            continue
-                    if conversation.unknown_allergies:
-                        text = f"{_cannot_check(conversation)}\n\n{text}"
-                    _say(conversation, turn, text)
-                    return
-                logger.warning("The answer has %d unsupported claims", len(claims))
-                if is_claim_corrected or is_last:
-                    turn.status = Status.UNVERIFIED
-                    return
-                is_claim_corrected = True
-                correction = (
-                    "Your last answer was not shown to the user, because no tool returned"
-                    f" this: {', '.join(claims)}. Use a tool, or answer without it.\n"
-                )
-                continue
+                problem, advice = _find_problem(text, conversation, turn, guard)
+                if problem is not None:
+                    logger.warning("The answer has a problem: %s", problem)
+                    if problem not in corrected and not is_last:
+                        corrected.add(problem)
+                        correction = f"Your last answer was not shown to the user. {advice}\n"
+                        continue
+                    if problem is Problem.CLAIMS and not any(c.result.data for c in turn.calls):
+                        turn.status = Status.UNVERIFIED
+                        return
+                    # After one more try, a true answer in another language is better than none.
+                    if problem is not Problem.LANGUAGE:
+                        text = _answer_from_results(turn)
+                if conversation.unknown_allergies:
+                    text = f"{_cannot_check(conversation)}\n\n{text}"
+                _say(conversation, turn, text)
+                return
             conversation.messages.append(reply.message)
             if is_last:
                 break  # Nobody could tell the user what these calls did.
-            for call in reply.message.tool_calls:
+            for requested in reply.message.tool_calls:
+                call = guard.with_quantity(requested)
                 turn.start_tool(call.name)
                 result = await _run_tool(call, conversation, tools, guard)
                 turn.finish_tool(call.name, result, call.arguments)
@@ -390,6 +402,15 @@ async def _carry_out(
     else:
         name, arguments = "cancel_order", {"order_id": pending.details["id"]}
     turn.start_tool(name)
+    if pending.action is Action.ORDER and not pending.may_have_happened:
+        # A last time, because the menu can have changed since the question. After a lost answer
+        # the order may exist already, and then "nothing was ordered" could be wrong.
+        conflict = await find_conflict(conversation, pending.details, tools)
+        if conflict is not None:
+            turn.finish_tool(name, conflict)
+            conversation.pending = None
+            _say(conversation, turn, f"Nothing was ordered. {_why_not(conflict)}.")
+            return
     result = await tools.call(name, arguments)
     turn.finish_tool(name, result)
     if result.code == Code.TOOL_FAILED:
@@ -413,6 +434,41 @@ async def _carry_out(
         _ask(conversation, turn)
 
 
+def _find_problem(
+    text: str, conversation: Conversation, turn: Turn, guard: Guard
+) -> tuple[Problem | None, str]:
+    """Return why this answer must not be shown, and what the model should do instead."""
+    if is_meaningless(text):
+        return Problem.EMPTY, "It was empty. Answer in full sentences with what the tools returned."
+    was_read = ToolUse("track_order", None) in turn.tools
+    if claims := unsupported_claims(text, conversation.messages, order_was_read=was_read):
+        return Problem.CLAIMS, (
+            f"No tool returned this: {', '.join(claims)}. Use a tool, or answer without it."
+        )
+    if invented_reasons(text, guard.reasons):
+        reason = summaries.explain_nothing(guard.reasons)
+        return Problem.REASON, f"It gave a wrong reason. The search has checked it: {reason}."
+    language = conversation.language
+    if language and is_other_language(text, language):
+        return Problem.LANGUAGE, (
+            f"It was in another language. Give the same answer in {language}."
+        )
+    return None, ""
+
+
+def _answer_from_results(turn: Turn) -> str:
+    """The best answer without a model: refusals first, because they say what did not happen."""
+    refused = [
+        json.loads(call.result.text)["message"].rstrip(".")
+        for call in turn.calls
+        if call.result.code in EXPLAINED
+    ]
+    results = [(call.name, call.result.data) for call in turn.calls if call.result.data]
+    if refused and not (results and results[-1][0] == "add_to_cart"):
+        return f"That was not possible. {refused[-1]}. What would you like instead?"
+    return summaries.from_results(results)
+
+
 def _is_unusable(error: NoAnswerError) -> bool:
     """Whether a model did answer, but only with a call to a tool that it does not have."""
     return any(failure.failure is Failure.MALFORMED for failure in error.failures)
@@ -432,6 +488,12 @@ def _explain_stop(turn: Turn) -> str:
     else:
         found = "I searched several times, but could not find exactly what you asked for."
     return f"{found} Your cart has not changed. Try another dish, or a higher price limit."
+
+
+def _why_not(conflict: ToolResult) -> str:
+    if conflict.code == Code.TOOL_FAILED:
+        return "I could not check your limits again. Ask me to order it once more"
+    return json.loads(conflict.text)["message"].rstrip(".")
 
 
 def _cannot_check(conversation: Conversation) -> str:

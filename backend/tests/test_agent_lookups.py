@@ -229,13 +229,18 @@ def test_the_model_knows_the_budget_but_only_code_enforces_it(chat):
         MENU,
         uses("add_to_cart", dish_id="D9001", quantity=10),
         uses("add_to_cart", dish_id="D9001", quantity=4),
-        says("10 are above your budget of ₹400. I added 4."),
+        says("10 are above your budget of ₹400. How many do you want?"),
+        uses("add_to_cart", dish_id="D9001"),
+        says("I added 4."),
     )
     user.patch_profile(budget="400")
 
     reply = user.say("Order 10 rice for the office")
 
-    assert codes(reply) == [None, "over_budget", None]
+    # Fewer than the user asked for is not the model's decision.
+    assert codes(reply) == [None, "over_budget", "over_budget"]
+    assert user.quantities() == {}
+    user.say("just 4 then")
     assert user.quantities() == {"D9001": 4}
     assert "a budget of 400.00 rupees" in model.requests[1].messages[0].content
 

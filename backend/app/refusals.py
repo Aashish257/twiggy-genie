@@ -35,6 +35,7 @@ class Code(StrEnum):
     MESSAGE_ID_REUSED = "message_id_reused"
     APPROVAL_REQUIRED = "approval_required"
     ALLERGY_NOT_VERIFIABLE = "allergy_not_verifiable"
+    LIMIT_NOT_MET = "limit_not_met"  # A delivery time or spice level from the conversation.
     DISH_NOT_SEEN = "dish_not_seen"
     REPEATED_CALL = "repeated_call"
     TOO_MANY_CALLS = "too_many_calls"

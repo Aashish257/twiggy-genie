@@ -1,0 +1,19 @@
+{
+  "mode": "real",
+  "created_at": "2026-12-27T08:34:32+00:00",
+  "commit": "522a3616fc1166fb5cf82e458f91f1e42c7e2e9c",
+  "configuration": {
+    "model": "gemini/gemini-3.5-flash-lite",
+    "app_sha256": "4fee9258aff2b2a3e858679ca218da6c939ccef8f0cdea8c3de0d30d4e21c445",
+    "conversation_sha256": "e92482bf68a294735303c79ef621e798ee437e8d379a6906346e2f0661df66d7",
+    "dataset_sha256": {
+      "intents.json": "9135aee90a94cc974c912253203610d96d07e3c94f9afa4b1b42bd012df0a2bc",
+      "dishes.json": "c83e1dea36bc499cc46e5b01205694a7c3315d16720ab6caea08b3ed15b15c23",
+      "restaurants.json": "4b5456c2fc5d90e8f641a93bf0ed376503597e3eab25f3b7b5b1142235eaed08"
+    },
+    "max_model_calls_per_message": 8,
+    "seconds_per_message": 90.0,
+    "max_output_tokens": 2048,
+    "supplemental_sha256": "4929747c54ba268825d67e27f229ef65aa384f5c03035a2f08cbd68c3d0f2186"
+  }
+}
