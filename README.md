@@ -2,7 +2,9 @@
 
 An MCP-powered AI food ordering agent with conversational ordering, secure commerce APIs, personalized recommendations, deterministic safety guardrails, and automated evaluations.
 
-> **Status:** Milestone 5 in progress. The API and database health checks, database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, and placing, tracking and cancelling orders are in place. AI assistants can do all of this through the eight tools of the MCP server, from search to cancelling an order. Genie, the assistant, understands requests in plain language and fills the cart. It places and cancels orders after the user approves. The website has pages for signing up, chatting with Genie beside a live cart, orders and the profile.
+> **Status:** the website, Genie, the API and the eight MCP tools are complete, and ready to deploy as one service. Genie understands requests in plain language, fills the cart, and orders or cancels only after the user approves.
+
+**[Architecture](ARCHITECTURE.md)** · **[Deployment and rollback](docs/deployment.md)** · **[Evaluation](backend/evals/README.md)** · **[Design notes](docs/architecture.md)**
 
 ## Objectives
 
@@ -22,6 +24,7 @@ An MCP-powered AI food ordering agent with conversational ordering, secure comme
 | Agent tools       | Official Python MCP SDK         |
 | Language models   | Groq, Gemini, Cloudflare Workers AI |
 | Local environment | Docker Compose                  |
+| Production        | One Docker image, prepared for Render and Neon |
 | Testing           | Pytest, Vitest, Playwright      |
 
 ## Repository layout
@@ -31,7 +34,7 @@ backend/    FastAPI application and MCP server
 frontend/   React application
 data/       Local dataset (raw files are not tracked)
 docs/       Project documentation
-scripts/    Development and data scripts
+scripts/    Check of a running deployment
 ```
 
 ## Getting started
@@ -116,7 +119,7 @@ Open <http://localhost:5173>. Create an account, fill in your profile, and ask G
 
 Signup and login take a JSON `email` and `password`. They can also return `422` for invalid input, `429` after too many attempts, or `503` when the server is busy. Send the token to protected endpoints, such as the profile, as `Authorization: Bearer <token>`. They return `401` without a valid one.
 
-`--no-proxy-headers` stops clients from faking their address to avoid the attempt limits. Behind a production proxy, use `--forwarded-allow-ips` with the proxy's address instead, and make sure the proxy overwrites `X-Forwarded-For`.
+`--no-proxy-headers` stops clients from faking their address to avoid the attempt limits. In production, `FORWARDED_ALLOW_IPS` lists the trusted proxies instead. See [the deployment guide](docs/deployment.md#settings).
 
 The database check answers within 3 seconds, even if PostgreSQL accepts connections but has stopped responding. See [the design notes](docs/architecture.md#database-health-check).
 
@@ -288,7 +291,7 @@ npx -y @modelcontextprotocol/inspector@2.21.0 --cli http://localhost:8000/mcp --
   --header "Authorization: Bearer $TOKEN" --method tools/call --tool-name get_menu --tool-arg restaurant_id=R001
 ```
 
-**Over public HTTPS**, add the public hostname, without `https://`, to `MCP_ALLOWED_HOSTS` in `.env` and restart the backend. Clients then connect to `https://<hostname>/mcp`. Behind a proxy, all clients can appear to have the proxy's address and share one limit. See the note about `--forwarded-allow-ips` earlier in this file.
+**Over public HTTPS**, add the public hostname, without `https://`, to `MCP_ALLOWED_HOSTS` in `.env` and restart the backend. Clients then connect to `https://<hostname>/mcp`. On Render this is automatic. See [the deployment guide](docs/deployment.md).
 
 ### Choosing language models
 
@@ -391,6 +394,20 @@ Data is kept in the `twiggy-genie_postgres_data` Docker volume. **`docker compos
 
 PostgreSQL applies `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` only when it first creates the volume. Changing them in `.env` later does not change the existing database.
 
+## Production image
+
+One image serves the website, the API and `/mcp`:
+
+```bash
+docker build -t twiggy-genie .
+```
+
+It applies missing migrations when it starts, and contains no secrets and no dataset. The [deployment guide](docs/deployment.md) has the exact steps for Render and Neon, the limits of their free plans and how to roll back. Check any running deployment with:
+
+```bash
+backend/.venv/bin/python scripts/check_deployment.py https://<your-service>.onrender.com
+```
+
 ## Test and build
 
 | Check            | Directory   | Command            |
@@ -433,6 +450,8 @@ Docker Compose and both applications read the `.env` file at the repository root
 | `POSTGRES_DB`       | Compose, backend | `twiggy_genie`                                | Database name                                                        |
 | `POSTGRES_HOST`     | Backend          | `localhost`                                   | Database host                                                        |
 | `POSTGRES_PORT`     | Compose, backend | `5432`                                        | Database port on this machine                                        |
+| `POSTGRES_SSLMODE`  | Backend          | `prefer`, in the image `verify-full`          | `disable`, `prefer`, `require` or `verify-full`, which also checks the certificate |
+| `WEBSITE_DIR`       | Backend          | None, set in the image                        | Folder with the built website, to serve it with the API               |
 | `JWT_SECRET`        | Backend          | None (required)                               | Signs login tokens; at least 32 characters. Changing it logs everyone out |
 | `LLM_PROVIDERS`     | Backend          | `mock`                                        | Comma-separated providers in the order to try them: `groq`, `gemini`, `cloudflare`, `mock` |
 | `GROQ_API_KEY`, `GEMINI_API_KEY`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Backend | None | Needed for each listed provider |
@@ -448,4 +467,4 @@ Docker Compose and both applications read the `.env` file at the repository root
 | `BACKEND_URL`       | Vite servers     | `http://localhost:8000`                       | Where `/api` requests are proxied in development and preview         |
 | `VITE_API_BASE_URL` | Frontend bundle  | Empty (same origin)                           | Backend URL for direct calls; fixed at build time and publicly visible |
 
-See [docs/architecture.md](docs/architecture.md) for the planned design. [docs/foundation-audit.md](docs/foundation-audit.md) lists known limitations and the requirements for Milestone 2.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for an overview and [docs/architecture.md](docs/architecture.md) for the design of each part. [docs/foundation-audit.md](docs/foundation-audit.md) lists known limitations and the requirements for Milestone 2.

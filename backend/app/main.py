@@ -28,6 +28,7 @@ from app.mcp_tools import register_tools
 from app.refusals import RefusedError
 from app.safety import ProfileIncompleteError
 from app.simulator import OrderSimulator
+from app.website import Website
 
 
 @asynccontextmanager
@@ -79,6 +80,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_tools(app.state.mcp_server, app.state.db_engine, settings.order_simulation)
     # One exact path. Mounting at "/" would also take over the API's 404 responses.
     app.add_route(MCP_PATH, create_mcp_app(app.state.mcp_server, settings))
+    if settings.website_dir is not None:
+        app.router.routes.append(Website(settings.website_dir))  # Last, so that others win.
     return app
 
 

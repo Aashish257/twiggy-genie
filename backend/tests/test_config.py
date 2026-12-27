@@ -143,3 +143,18 @@ def test_expiry_must_be_positive(monkeypatch: pytest.MonkeyPatch, minutes: str) 
 
     with pytest.raises(ValidationError, match="jwt_expiry_minutes"):
         Settings(_env_file=None)
+
+
+def test_certificates_are_checked_only_when_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("POSTGRES_SSLMODE", raising=False)
+    assert Settings(_env_file=None).database_tls == {"sslmode": "prefer"}
+
+    monkeypatch.setenv("POSTGRES_SSLMODE", "verify-full")
+    assert Settings(_env_file=None).database_tls == {
+        "sslmode": "verify-full",
+        "sslrootcert": "system",
+    }
+
+    monkeypatch.setenv("POSTGRES_SSLMODE", "verify-ful")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)

@@ -28,7 +28,7 @@ def create_db_engine(settings: Settings) -> Engine:
         pool_pre_ping=True,
         # Keeps query values, which may be personal data, out of logs and errors.
         hide_parameters=True,
-        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS},
+        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS, **settings.database_tls},
     )
     event.listen(engine, "handle_error", _remove_row_values)
     return engine

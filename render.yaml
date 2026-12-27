@@ -1,0 +1,48 @@
+# Render Blueprint: one free web service. The database is on Neon.
+# Steps: docs/deployment.md
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: docker
+    plan: free
+    region: singapore # Close to India, and the same place as Neon's aws-ap-southeast-1.
+    dockerfilePath: ./Dockerfile
+    autoDeployTrigger: "off" # A push must not deploy by itself.
+    # Not /api/health/db: Render restarts a service that fails, which cannot repair a database.
+    healthCheckPath: /api/health
+    envVars:
+      # Render asks for the values with "sync: false" once. They are never in Git.
+      - key: POSTGRES_HOST
+        sync: false
+      - key: POSTGRES_DB
+        sync: false
+      - key: POSTGRES_USER
+        sync: false
+      - key: POSTGRES_PASSWORD
+        sync: false
+      - key: POSTGRES_SSLMODE
+        value: verify-full
+      - key: JWT_SECRET
+        generateValue: true
+
+      - key: LLM_PROVIDERS
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_API_KEY
+        sync: false
+
+      # Fewer queries than the default of 1 second. Steps take at least 15 seconds anyway.
+      - key: ORDER_SIMULATOR_INTERVAL_SECONDS
+        value: 5
+
+      # Proxies whose X-Forwarded-For is believed: Render's internal network, and Cloudflare in
+      # front of it (https://www.cloudflare.com/ips/). Never use "*": clients could then fake
+      # their address and avoid the login limits.
+      - key: FORWARDED_ALLOW_IPS
+        value: "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,\
+          173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,\
+          108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,\
+          162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,\
+          2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,\
+          2a06:98c0::/29,2c0f:f248::/32"

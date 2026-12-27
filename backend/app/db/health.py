@@ -45,6 +45,7 @@ class DatabaseProbe:
                     password=settings.postgres_password.get_secret_value(),
                     dbname=settings.postgres_db,
                     application_name="twiggy-genie-health",
+                    **settings.database_tls,
                 )
                 await connection.close()
         except (psycopg.Error, OSError) as exc:  # OSError includes TimeoutError.

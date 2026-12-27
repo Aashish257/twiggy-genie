@@ -51,6 +51,13 @@ class Settings(BaseSettings):
     postgres_db: str = "twiggy_genie"
     postgres_host: str = "localhost"
     postgres_port: int = 5432
+    # "prefer" suits a local database. Over the internet, use "verify-full": it encrypts, and
+    # checks the server's certificate against the certificate authorities of this computer.
+    postgres_sslmode: Literal["disable", "prefer", "require", "verify-full"] = "prefer"
+
+    # The built website (frontend/dist), to serve it together with the API. Vite does this in
+    # development.
+    website_dir: Path | None = None
 
     # Signs login tokens. There is deliberately no default: anyone who knows the secret
     # can log in as any user. HS256 needs at least 32 bytes.
@@ -113,6 +120,14 @@ class Settings(BaseSettings):
             database=self.postgres_db,
         )
 
+    @property
+    def database_tls(self) -> dict[str, str]:
+        """Connection arguments for Psycopg."""
+        arguments = {"sslmode": self.postgres_sslmode}
+        if self.postgres_sslmode == "verify-full":
+            arguments["sslrootcert"] = "system"
+        return arguments
+
     def llm_model(self, provider: str) -> str:
         return getattr(self, f"{provider}_model")
 
@@ -138,6 +153,13 @@ class Settings(BaseSettings):
             if self.llm_model(provider) not in allowed:
                 raise ValueError(f"{provider.upper()}_MODEL must be one of: {', '.join(allowed)}")
         return self
+
+    @field_validator("website_dir")
+    @classmethod
+    def check_website(cls, value: Path | None) -> Path | None:
+        if value is not None and not (value / "index.html").is_file():
+            raise ValueError("WEBSITE_DIR must contain the built website, with index.html")
+        return value
 
     @field_validator("cors_origins", "mcp_allowed_hosts", "llm_providers", mode="before")
     @classmethod

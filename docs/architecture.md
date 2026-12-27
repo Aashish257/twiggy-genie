@@ -1,6 +1,6 @@
-# Architecture
+# Design notes
 
-Status: the frontend, the backend and its PostgreSQL connection are scaffolded with health checks, and the database schema, catalog seed, signup, login, user profiles, evaluation tokens, restaurant and menu search, carts, placing, tracking and cancelling orders, and an authenticated MCP server with tools for search, menus, the cart and orders, a client for language models, an assistant that orders after the user approves, and a website for all of this exist. Everything else below is planned.
+Design notes for each part. [ARCHITECTURE.md](../ARCHITECTURE.md) is the overview, and the [deployment guide](deployment.md) covers production.
 
 ## Components
 
