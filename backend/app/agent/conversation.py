@@ -7,11 +7,15 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.agent.approval import Pending
 from app.agent.limits import read_limits
 from app.llm.types import Message, Role
 from app.refusals import Code, RefusedError
+
+if TYPE_CHECKING:
+    from app.agent.results import Results
 
 MAX_TURNS = 30
 IDLE_SECONDS = 2 * 60 * 60
@@ -38,6 +42,8 @@ class Conversation:
     seen_dishes: set[str] = field(default_factory=set)
     # What the user's next message can approve.
     pending: Pending | None = None
+    # What the user was shown with an answer, by its position in the messages. Not for the model.
+    results: dict[int, "Results"] = field(default_factory=dict)
     is_busy: bool = False
     last_used: float = 0
 
@@ -84,6 +90,14 @@ class Conversation:
                 " can still show the cart, remove dishes, and track or cancel an order.\n"
             )
         return text
+
+    def keep_results(self, results: "Results") -> None:
+        """Remember what was shown with the last answer, for a page that is reloaded."""
+        for index in reversed(range(len(self.messages))):
+            message = self.messages[index]
+            if message.role is Role.ASSISTANT and not message.tool_calls:
+                self.results[index] = results
+                return
 
     def close_open_calls(self, result: str) -> None:
         """Answer the tool calls that were never answered. Models refuse a history with any."""

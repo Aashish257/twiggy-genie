@@ -27,7 +27,7 @@ export async function signedIn(
     sessionStorage.setItem('twiggy.email', session.email)
   }, token)
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'What would you like to eat?' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: "What's cooking today?" })).toBeVisible()
   return { token, api: apiFor(page.request, token) }
 }
 
@@ -49,7 +49,8 @@ export const isMobile = (page: Page) => page.viewportSize()!.width < 640
 /** The cart beside the chat, or on a phone the sheet that opens over it. */
 export async function openCart(page: Page): Promise<Locator> {
   if (!isMobile(page)) return page.getByRole('complementary', { name: 'Cart' })
-  await page.getByRole('button', { name: /View cart/ }).click()
+  // Not the button that a message from Genie can have.
+  await page.locator('.cart-bar').click()
   return page.getByRole('dialog', { name: 'Your cart' })
 }
 

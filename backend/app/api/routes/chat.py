@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 
 from app.agent.approval import Action, Pending
 from app.agent.genie import Status, Turn
+from app.agent.results import Results
 from app.agent.turns import RunningTurn
 from app.api.dependencies import (
     AccessToken,
@@ -119,6 +120,7 @@ class ChatResponse(BaseModel):
     tools: list[ToolUseResponse]
     model_calls: int
     retry_after: int | None
+    results: Results | None  # What the tools returned. Never taken from the reply.
 
     @classmethod
     def build(cls, conversation_id: uuid.UUID, turn: Turn) -> Self:
@@ -131,12 +133,14 @@ class ChatResponse(BaseModel):
             tools=[ToolUseResponse(name=use.name, code=use.code) for use in turn.tools],
             model_calls=turn.model_calls,
             retry_after=turn.retry_after,
+            results=turn.results,
         )
 
 
 class SaidResponse(BaseModel):
     role: Literal["user", "assistant"]
     text: str
+    results: Results | None  # Only for answers.
 
 
 class ConversationResponse(BaseModel):
@@ -284,8 +288,12 @@ async def read_conversation(
     return ConversationResponse(
         conversation_id=conversation_id,
         messages=[
-            SaidResponse(role=message.role, text=message.content)
-            for message in conversation.messages
+            SaidResponse(
+                role=message.role,
+                text=message.content,
+                results=conversation.results.get(index),
+            )
+            for index, message in enumerate(conversation.messages)
             if message.role in (Role.USER, Role.ASSISTANT) and not message.tool_calls
         ],
         # While Genie is working, the last question is already being answered.

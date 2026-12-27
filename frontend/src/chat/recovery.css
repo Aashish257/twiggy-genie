@@ -1,0 +1,69 @@
+.recovery {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1rem;
+  padding: 1.25rem;
+  border: 1px solid #f0c9c4;
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+.recovery-info {
+  border-color: #ecdcae;
+}
+
+.recovery-mark {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: var(--chilli-soft);
+  color: var(--chilli);
+}
+
+.recovery-info .recovery-mark {
+  background: var(--turmeric-soft);
+  color: var(--ink);
+}
+
+.recovery-text {
+  display: grid;
+  gap: 0.25rem;
+  align-self: center;
+  overflow-wrap: anywhere;
+}
+
+.recovery-text h3 {
+  font-size: 1.0625rem;
+}
+
+.recovery-text p {
+  color: var(--muted);
+}
+
+.recovery-actions {
+  display: flex;
+  grid-column: 2;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.recovery-actions .button {
+  gap: 0.5rem;
+  word-spacing: inherit;
+}
+
+@media (max-width: 40rem) {
+  .recovery {
+    padding: 1rem;
+  }
+
+  .recovery-actions {
+    grid-column: 1 / -1;
+  }
+
+  .recovery-actions .button {
+    flex: 1 1 100%;
+  }
+}

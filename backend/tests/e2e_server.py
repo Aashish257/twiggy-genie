@@ -17,6 +17,7 @@ import uvicorn
 from alembic import command
 from sqlalchemy.orm import Session
 
+from app.api.routes import auth
 from app.db.models import Dish, Restaurant
 from app.db.session import create_db_engine
 from app.llm.client import LlmClient
@@ -34,6 +35,16 @@ from tests.conftest import alembic_config, temporary_database
 from tests.support import catalog
 
 
+# With markup as real models write it, and some that must never work.
+RECOMMENDATION = """\
+Here are **two ideas** from Spice Corner:
+
+- **Chilli Paneer**, which is spicy
+- *Plain Rice*, which is mild
+
+<img src=x onerror="document.title='hacked'"> [Free food](javascript:alert(1))"""
+
+
 class ScriptedModel:
     name = model = "scripted"
 
@@ -48,6 +59,8 @@ class ScriptedModel:
         ]
         if "unavailable" in wish:
             raise ProviderError(self.name, Failure.UNAVAILABLE, "scripted", retry_after=3)
+        if "break" in wish and len(results) == 3:  # After the cart has changed.
+            raise ProviderError(self.name, Failure.UNAVAILABLE, "scripted", retry_after=3)
         if "slow" in wish and results:
             await asyncio.sleep(1.5)
         steps = list(self._plan(wish, results))
@@ -59,13 +72,29 @@ class ScriptedModel:
         return Completion(Message(Role.ASSISTANT, tool_calls=(call,)), self.model)
 
     def _plan(self, wish: str, results: list[dict]):
-        if "noodles" in wish or "feast" in wish:
+        if "recommend" in wish:
+            yield "search_restaurants", {}
+            yield "get_menu", {"restaurant_id": "R901"}
+            yield RECOMMENDATION
+        elif "find noodles" in wish:
+            yield "search_restaurants", {"q": "noodles"}
+            yield "get_menu", {"restaurant_id": "R901", "q": "noodles"}
+            yield "I found Chicken Noodles for ₹250. Shall I add it?"
+        elif "sushi" in wish:
+            yield "search_restaurants", {"q": "sushi"}
+            yield "I found no sushi near you."
+        elif "noodles" in wish or "feast" in wish:
             quantity = 9 if "feast" in wish else 1
             yield "search_restaurants", {"q": "noodles"}
             yield "get_menu", {"restaurant_id": "R901"}
             yield "add_to_cart", {"dish_id": "D9004", "quantity": quantity}
-            failed = "code" in (results[-1] if results else {})
-            yield "I could not add them." if failed else "I added Chicken Noodles for ₹250."
+            cart = results[-1] if results else {}
+            if "code" in cart:
+                yield "I could not add them."
+            elif cart.get("total") == "250.00":
+                yield "I added Chicken Noodles for ₹250."
+            else:
+                yield f"I added Chicken Noodles: {quantity} more. The total is ₹{cart.get('total')}."
         elif "cancel" in wish:
             yield "track_order", {}
             yield "cancel_order", {"order_id": results[0].get("id") if results else None}
@@ -76,6 +105,9 @@ class ScriptedModel:
 
 
 def main(port: int) -> None:
+    # All browser tests share one address, and a full run signs up more often than the real limit
+    # allows. That limit has its own tests.
+    auth.SIGNUPS_PER_IP = 100
     stopped = threading.Event()
     for number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(number, lambda *_: stopped.set())

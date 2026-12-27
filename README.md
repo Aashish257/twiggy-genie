@@ -338,6 +338,7 @@ To continue, send the `conversation_id` with the next message, such as "Make it 
 | `unverified`        | The model twice stated a price, time or order status that no tool returned       |
 
 - `tools` lists what Genie really did. A `code` says why a tool did not work.
+- `results` holds what the tools returned: `dishes`, the `cart` with its `changes`, and `refusals`. Show facts from here, not from `reply`. The model's text only decides which dishes come first. `GET /api/chat/{conversation_id}` returns the same `results` with each answer.
 - A message has 1 to 1,000 characters. Each user can send 60 in 15 minutes, and each address 600.
 - `404` means that the conversation does not exist, and `409` that it is still being answered or has reached 30 messages.
 - Conversations are forgotten after two hours without a message, and when the backend restarts.

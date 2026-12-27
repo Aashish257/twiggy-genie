@@ -1,5 +1,7 @@
 /** What the backend sends. Amounts are strings such as "456.00", so nothing is rounded. */
 
+import type { Results } from './results'
+
 export type Diet = 'veg' | 'jain' | 'eggetarian' | 'nonveg'
 export type Allergen =
   | 'dairy'
@@ -92,6 +94,8 @@ export interface Question {
   eta_minutes: number
   step: number
   total_steps: number
+  /** Only for orders. After it, the server refuses the approval. */
+  expires_at?: string | null
   may_have_happened: boolean
 }
 
@@ -109,11 +113,12 @@ export interface ChatReply {
   reply: string
   question: Question | null
   retry_after: number | null
+  results?: Results | null
 }
 
 export interface Conversation {
   conversation_id: string
-  messages: { role: 'user' | 'assistant'; text: string }[]
+  messages: { role: 'user' | 'assistant'; text: string; results?: Results | null }[]
   question: Question | null
   running_message_id: string | null
 }

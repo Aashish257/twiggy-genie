@@ -1,0 +1,182 @@
+/* Genie's messages, and what Genie does before answering. */
+
+.chat-scroll:focus-visible {
+  outline-offset: -3px;
+  box-shadow: none;
+}
+
+.message-assistant {
+  grid-template-columns: 2rem minmax(0, 1fr);
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+}
+
+.message-assistant .genie-mark {
+  width: 2rem;
+  height: 2rem;
+}
+
+.message-name {
+  font-size: 1rem;
+}
+
+.message-body {
+  display: grid;
+  grid-column: 2;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  gap: 0.625rem;
+  padding-bottom: 0.75rem;
+}
+
+.step:last-child {
+  padding-bottom: 0;
+}
+
+/* The line to the next step. */
+.step:not(:last-child)::before {
+  position: absolute;
+  top: 1.75rem;
+  bottom: 0.25rem;
+  left: calc(0.75rem - 1px);
+  width: 2px;
+  background: var(--line);
+  content: '';
+}
+
+.step-mark {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--line);
+  font-size: 0.75rem;
+}
+
+.step-done .step-mark {
+  background: var(--leaf-soft);
+  color: var(--leaf);
+}
+
+.step-failed .step-mark {
+  background: var(--chilli-soft);
+  color: var(--chilli);
+}
+
+.step-waiting .step-mark {
+  background: var(--turmeric-soft);
+}
+
+.step-running .step-mark,
+.step-status .step-mark {
+  background: none;
+}
+
+.step-text {
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.step-running .step-title {
+  font-weight: 600;
+}
+
+.step-detail,
+.step-status {
+  color: var(--muted);
+}
+
+.step-detail {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.spinner {
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 2px solid var(--line);
+  border-top-color: var(--leaf);
+  border-radius: 50%;
+}
+
+.dots {
+  display: flex;
+  gap: 0.1875rem;
+}
+
+.dots span {
+  width: 0.3125rem;
+  height: 0.3125rem;
+  border-radius: 50%;
+  background: var(--leaf);
+}
+
+.activity summary {
+  width: fit-content;
+  padding: 0.625rem 0;
+  border-radius: var(--radius-small);
+  font-size: 0.875rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.activity-title {
+  margin: 0 0.5rem 0 0.25rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.activity .steps {
+  padding: 0.25rem 0 0.5rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: spin 1s linear infinite;
+  }
+
+  .dots span {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+
+  .dots span:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+
+  .dots span:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes pulse {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+  }
+
+  30% {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 40rem) {
+  /* The whole width, below the name. */
+  .message-body {
+    grid-column: 1 / -1;
+  }
+}

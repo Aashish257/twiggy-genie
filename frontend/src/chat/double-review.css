@@ -1,0 +1,142 @@
+/* What an order above ₹2,000 adds to order-review.css. */
+.message .double-review {
+  --amber: #e9a23b;
+  --amber-soft: #fdf0d5;
+}
+
+.message .double-review.order-review-live {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 1px var(--amber), 0 8px 24px rgb(9 61 45 / 8%);
+}
+
+.double-review .review-items .total {
+  background: var(--amber-soft);
+}
+
+.double-review .review-items .total .amount {
+  color: var(--ink);
+}
+
+.approval-steps {
+  display: flex;
+  align-items: center;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+.approval-steps li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.approval-steps li:last-child {
+  flex: 1;
+}
+
+/* The line between the two steps. */
+.approval-steps li:last-child::before {
+  flex: 1;
+  height: 2px;
+  margin: 0 0.25rem 0 0.75rem;
+  background: var(--line);
+  content: '';
+}
+
+.approval-steps .approval-done + li::before {
+  background: var(--leaf);
+}
+
+.approval-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 2px solid var(--control);
+  border-radius: 50%;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.approval-steps [aria-current] {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.approval-steps [aria-current] .approval-mark {
+  border-color: var(--amber);
+  background: var(--amber);
+}
+
+.approval-steps .approval-done {
+  color: var(--leaf);
+}
+
+.approval-done .approval-mark {
+  border-color: var(--leaf);
+  background: var(--leaf);
+  color: #fff;
+}
+
+.double-note {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  border-left: 4px solid var(--amber);
+  border-radius: var(--radius-small);
+  background: var(--amber-soft);
+  font-size: 0.9375rem;
+}
+
+.double-note .icon {
+  margin-top: 0.125rem;
+}
+
+.double-note strong {
+  display: block;
+}
+
+.double-step {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* The amount that the last button spends. */
+.double-final.order-review-live .review-items .total .amount {
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+}
+
+/* Earlier cards step back, so that only one looks as if it can be answered. */
+.message .double-old {
+  gap: 0.875rem;
+  border-style: dashed;
+  background: none;
+  color: var(--muted);
+}
+
+.double-old .icon {
+  color: inherit;
+}
+
+.double-old .review-items {
+  padding-top: 0.875rem;
+}
+
+.message .double-old .review-items .total {
+  padding-inline: 0;
+  background: none;
+}
+
+.double-old .review-items .total .amount {
+  font-size: 1rem;
+  color: inherit;
+}
+
+.message .double-old .badge.double-accepted {
+  background: var(--leaf-soft);
+  color: var(--leaf-dark);
+}

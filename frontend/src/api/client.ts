@@ -2,6 +2,12 @@ import { endSession, getSession } from '../session/session'
 
 const TIMEOUT_MS = 15_000
 
+/** How far the clock of this device is ahead of the server's. */
+let clockDifference = 0
+
+/** The moment on the clock of this device, which may be wrong, for a time from the server. */
+export const toLocalTime = (time: string) => Date.parse(time) + clockDifference
+
 /** The backend refused the request and said why. */
 export class ApiError extends Error {
   constructor(
@@ -66,11 +72,31 @@ export async function send(
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     throw new UnavailableError()
   }
+  const serverNow = Date.parse(response.headers.get('Date') ?? '')
+  if (serverNow) clockDifference = Date.now() - serverNow
   if (response.ok) return response
   // Read the reason first: ending the session closes the page, which stops its requests.
   const error = await readError(response)
   if (response.status === 401 && token) endSession(token)
   throw error
+}
+
+/**
+ * Like send, but gives up when the server does not start to respond. After that, the response
+ * may take as long as it needs.
+ */
+export async function openStream(path: string, options: Options): Promise<Response> {
+  const opening = new AbortController()
+  const timer = setTimeout(
+    () => opening.abort(new DOMException('No response', 'TimeoutError')),
+    TIMEOUT_MS,
+  )
+  const signals = [opening.signal, ...(options.signal ? [options.signal] : [])]
+  try {
+    return await send(path, { ...options, signal: AbortSignal.any(signals) })
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 async function readError(response: Response): Promise<Error> {

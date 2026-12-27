@@ -1,7 +1,7 @@
 import type { Step } from './state'
 
 const TOOLS: Record<string, { running: string; done: string }> = {
-  search_restaurants: { running: 'Finding restaurants', done: 'Found restaurants' },
+  search_restaurants: { running: 'Finding restaurants', done: 'Searched restaurants' },
   get_menu: { running: 'Reading the menu', done: 'Read the menu' },
   add_to_cart: { running: 'Updating your cart', done: 'Updated your cart' },
   view_cart: { running: 'Checking your cart', done: 'Checked your cart' },
@@ -15,6 +15,7 @@ const REASONS: Record<string, string> = {
   allergy_not_verifiable: 'your allergy cannot be checked',
   cart_empty: 'your cart is empty',
   confirmation_expired: 'the preview is too old',
+  confirmation_not_found: 'the preview is no longer valid',
   confirmation_stale: 'something changed since the preview',
   different_restaurant: 'your cart has dishes from another restaurant',
   dish_not_allowed: 'it conflicts with your diet or allergies',
@@ -30,18 +31,33 @@ const REASONS: Record<string, string> = {
   tool_failed: 'there was no clear answer',
 }
 
-export type StepState = 'running' | 'done' | 'refused' | 'waiting'
+export type StepState = 'running' | 'done' | 'failed' | 'waiting' | 'unknown'
 
-export function describeStep({ tool, isDone, code, detail }: Step): {
+export interface StepDescription {
   state: StepState
-  text: string
-} {
+  title: string
+  /** What the tool found, or why it did not work. */
+  detail: string | null
+}
+
+/** Without a live connection, nobody knows whether an unfinished step is still running. */
+export function describeStep(
+  { tool, isDone, code, detail }: Step,
+  isLive: boolean,
+): StepDescription {
   const names = TOOLS[tool] ?? { running: 'Working', done: 'Done' }
-  if (!isDone) return { state: 'running', text: `${names.running}…` }
-  if (code === 'approval_required') return { state: 'waiting', text: 'Your approval is needed' }
+  if (!isDone) {
+    return isLive
+      ? { state: 'running', title: `${names.running}…`, detail: null }
+      : { state: 'unknown', title: names.running, detail: 'No result received' }
+  }
+  if (code === 'approval_required') {
+    return { state: 'waiting', title: 'Your approval is needed', detail: null }
+  }
   if (code) {
     const reason = REASONS[code] ?? 'this was not possible'
-    return { state: 'refused', text: `${names.running}: ${reason}` }
+    const sentence = reason[0].toUpperCase() + reason.slice(1)
+    return { state: 'failed', title: names.running, detail: sentence }
   }
-  return { state: 'done', text: detail ? `${names.done}: ${detail}` : names.done }
+  return { state: 'done', title: names.done, detail }
 }

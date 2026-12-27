@@ -27,32 +27,37 @@ export default function Composer({ draft, onDraft, isDisabled, onSend }: Props) 
 
   return (
     <form
-      className="composer"
       onSubmit={(event) => {
         event.preventDefault()
         submit()
       }}
     >
-      <textarea
-        ref={input}
-        rows={1}
-        aria-label="Message to Genie"
-        placeholder="Message Genie"
-        maxLength={MAX_LENGTH}
-        value={draft}
-        onChange={(event) => onDraft(event.target.value)}
-        onKeyDown={(event) => {
-          // While composing, for example in Hindi, Enter accepts a suggestion.
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault()
-            submit()
-          }
-        }}
-      />
-      <button type="submit" className="button send" disabled={isDisabled || !draft.trim()}>
-        <Icon name="send" />
-        <span className="visually-hidden">Send</span>
-      </button>
+      <div className="composer">
+        <textarea
+          ref={input}
+          rows={1}
+          aria-label="Message to Genie"
+          aria-describedby="composer-keys"
+          placeholder="Message Genie"
+          maxLength={MAX_LENGTH}
+          value={draft}
+          onChange={(event) => onDraft(event.target.value)}
+          onKeyDown={(event) => {
+            // While composing, for example in Hindi, Enter accepts a suggestion.
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              submit()
+            }
+          }}
+        />
+        <button type="submit" className="button send" disabled={isDisabled || !draft.trim()}>
+          <Icon name="send" />
+          <span className="visually-hidden">Send</span>
+        </button>
+      </div>
+      <p id="composer-keys" className="composer-keys">
+        Enter to send, Shift + Enter for a new line
+      </p>
     </form>
   )
 }

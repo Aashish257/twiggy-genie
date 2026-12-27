@@ -1,0 +1,230 @@
+/* Fills the screen, so that the welcome can sit in its middle. */
+.chat-welcome .chat-scroll {
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-welcome .chat-head {
+  min-height: 0;
+}
+
+.chat-welcome .chat-foot {
+  border-top: 0;
+  background: none;
+}
+
+.welcome {
+  display: grid;
+  flex: none;
+  gap: 1rem;
+  margin-block: auto; /* Unlike centring, this never cuts off the top. */
+  padding-block: 0.5rem;
+}
+
+.welcome-head {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+}
+
+.genie-mark {
+  flex: none;
+  width: 3.5rem;
+  height: 3.5rem;
+}
+
+.genie-tile {
+  fill: var(--leaf-dark);
+}
+
+.genie-lamp {
+  fill: var(--accent);
+}
+
+.genie-leaf {
+  fill: #cfe5d8;
+}
+
+.genie-twig,
+.genie-handle {
+  fill: none;
+  stroke: #cfe5d8;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.genie-handle {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+.welcome-name {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--leaf);
+}
+
+.welcome h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.welcome-intro {
+  max-width: 38rem;
+  color: var(--muted);
+}
+
+/* Saved preferences */
+
+.saved {
+  display: grid;
+  gap: 0.75rem;
+  min-height: 2rem;
+}
+
+.saved-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.saved-facts div {
+  display: flex;
+  gap: 0.375rem;
+  padding: 0.3125rem 0.75rem;
+  border-radius: 1rem;
+  background: var(--leaf-soft);
+}
+
+.saved-facts dt {
+  color: var(--muted);
+}
+
+.saved-facts dd {
+  font-weight: 600;
+}
+
+.saved-missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding: 0.375rem 1rem;
+  border-radius: var(--radius-small);
+  background: var(--turmeric-soft);
+}
+
+.saved-missing p {
+  padding-block: 0.375rem;
+}
+
+.saved-missing a {
+  padding-block: 0.625rem;
+  font-weight: 600;
+}
+
+/* Suggestions */
+
+.suggestions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr));
+  gap: 0.625rem;
+}
+
+.suggestion {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  width: 100%;
+  height: 100%;
+  padding: 0.5rem 0.875rem;
+  border: 1px solid #ddd8cb;
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: left;
+  word-spacing: inherit;
+}
+
+.suggestion:hover:enabled {
+  border-color: var(--leaf);
+  background: #f5faf7;
+}
+
+.suggestion:active:enabled {
+  background: var(--leaf-soft);
+}
+
+.suggestion:disabled {
+  background: none;
+  color: var(--muted);
+}
+
+.suggestion-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-small);
+  background: var(--leaf-soft);
+  color: var(--leaf);
+}
+
+.suggestion-chilli {
+  background: var(--chilli-soft);
+  color: var(--chilli);
+}
+
+.suggestion-bolt {
+  background: var(--turmeric-soft);
+  color: #7a4d00;
+}
+
+.suggestion-text {
+  display: grid;
+  min-width: 0;
+}
+
+.suggestion-text > span {
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+@media (min-width: 48rem) and (min-height: 44rem) {
+  .welcome {
+    gap: 1.75rem;
+  }
+
+  .welcome-head {
+    gap: 1.25rem;
+  }
+
+  .genie-mark {
+    width: 5.5rem;
+    height: 5.5rem;
+  }
+
+  .welcome h2 {
+    font-size: 2.5rem;
+  }
+
+  .welcome-name {
+    font-size: 1rem;
+  }
+
+  .welcome-intro {
+    font-size: 1.0625rem;
+  }
+
+  .suggestions {
+    gap: 0.875rem;
+  }
+
+  .suggestion {
+    padding: 1.125rem;
+  }
+}

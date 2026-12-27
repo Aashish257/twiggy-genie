@@ -1,0 +1,406 @@
+.profile {
+  min-height: 100%;
+}
+
+.profile .button,
+.profile input,
+.profile select {
+  word-spacing: inherit;
+}
+
+.profile .page {
+  max-width: 70.75rem; /* 1100px and the padding. */
+}
+
+.profile-head {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.profile h1 {
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  word-spacing: 0.12em;
+}
+
+.profile .lead {
+  max-width: 44rem;
+}
+
+.profile-form,
+.profile-columns,
+.profile-column {
+  display: grid;
+  gap: 1.25rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.profile .card {
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgb(9 61 45 / 5%), 0 4px 16px rgb(9 61 45 / 4%);
+}
+
+.profile .button {
+  gap: 0.5rem;
+  min-height: 3rem;
+}
+
+.profile input[inputmode],
+.profile select,
+.profile input[name='delivery_address'] {
+  min-height: 3rem;
+}
+
+.profile [aria-invalid] {
+  border-color: var(--chilli);
+}
+
+/* Completion */
+
+.completion-head,
+.completion h2,
+.completion-missing,
+.completion-missing ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.completion-head {
+  justify-content: space-between;
+}
+
+.completion h2 .icon {
+  color: var(--leaf);
+}
+
+.completion-bar {
+  overflow: hidden;
+  height: 0.5rem;
+  border-radius: 1rem;
+  background: var(--leaf-soft);
+}
+
+.completion-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--leaf);
+  transition: width 0.3s;
+}
+
+.missing {
+  display: inline-flex;
+  gap: 0.375rem;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 2rem;
+  background: var(--turmeric-soft);
+  font-weight: 600;
+}
+
+button.missing:hover {
+  border-color: var(--ink);
+}
+
+.missing-ready {
+  border-color: transparent;
+  background: var(--leaf-soft);
+  color: var(--leaf-dark);
+}
+
+/* Cards and chips: the real radio button or checkbox covers them, but is not visible. */
+
+.option {
+  position: relative;
+  border: 1px solid var(--control);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.option input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.option:hover {
+  border-color: var(--leaf);
+}
+
+.option:has(:checked) {
+  border-color: var(--leaf);
+  background: var(--leaf-soft);
+  box-shadow: inset 0 0 0 1px var(--leaf);
+}
+
+.option:has(:focus-visible) {
+  outline: 3px solid var(--leaf);
+  outline-offset: 2px;
+}
+
+.diets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  clear: both;
+}
+
+.diet {
+  display: grid;
+  gap: 0.625rem;
+  align-content: start;
+  padding: 0.875rem;
+  border-radius: var(--radius);
+}
+
+.diet-icon {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: var(--leaf-soft);
+  color: var(--leaf);
+  font-size: 1.25rem;
+}
+
+.option:has(:checked) .diet-icon {
+  background: var(--surface);
+}
+
+.diet-name,
+.diet .hint {
+  display: block;
+}
+
+.diet-name {
+  font-weight: 600;
+}
+
+.diet-check {
+  position: absolute;
+  top: 0.875rem;
+  right: 0.875rem;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--leaf);
+  color: #fff;
+  font-size: 0.8125rem;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.chips-none {
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.chip {
+  display: inline-flex;
+  gap: 0.375rem;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.375rem 1rem;
+  border-radius: 2rem;
+  font-weight: 600;
+}
+
+.chip .icon {
+  font-size: 0.875rem;
+  color: var(--leaf);
+}
+
+.unanswered {
+  font-weight: 600;
+}
+
+.allergy-limits {
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+/* Location */
+
+.exact {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.exact .spinner {
+  border-color: var(--line);
+  border-top-color: var(--leaf);
+}
+
+.location-status {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.location-status:empty {
+  display: none;
+}
+
+.location-status p {
+  display: flex;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.location-status .icon {
+  margin-top: 0.125rem;
+  color: var(--leaf);
+}
+
+.location-status span {
+  min-width: 0;
+}
+
+.location-status .location-problem {
+  padding: 0.75rem;
+  border-radius: var(--radius-small);
+  background: var(--turmeric-soft);
+}
+
+.location-problem .icon {
+  color: inherit;
+}
+
+.exact summary {
+  padding: 0.625rem 0;
+  border-radius: var(--radius-small);
+  color: var(--leaf);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.coordinates {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  align-items: start;
+  padding-top: 0.375rem;
+}
+
+/* Budget */
+
+.optional {
+  margin-left: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.field-unit {
+  position: absolute;
+  top: 50%;
+  left: 0.875rem;
+  translate: 0 -50%;
+  color: var(--muted);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.profile .field-unit + input {
+  padding-left: 2.25rem;
+}
+
+/* Save */
+
+.profile .save {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.save [role='status'] {
+  display: flex;
+  flex: 1;
+  gap: 0.5rem;
+  align-items: center;
+  font-weight: 600;
+}
+
+.save [role='status'] .icon {
+  color: var(--leaf);
+}
+
+.save-dirty::before {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--accent);
+  content: '';
+}
+
+.save .button[aria-busy='true'] {
+  border-color: var(--leaf);
+  background: var(--leaf);
+  color: #fff;
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .completion-bar span {
+    transition: none;
+  }
+}
+
+@media (max-width: 22rem) {
+  .diets {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 40rem) {
+  .profile .save {
+    display: grid;
+  }
+
+  .save [role='status']:empty {
+    display: none;
+  }
+
+  .save .button[type='submit'] {
+    order: 1; /* Before the link to the chat. */
+  }
+
+  .save .button-secondary {
+    order: 2;
+  }
+}
+
+@media (min-width: 40.01rem) and (max-width: 56rem) {
+  .diets {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (min-width: 56.01rem) {
+  .profile-columns {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .profile h1 {
+    font-size: 2rem;
+  }
+}

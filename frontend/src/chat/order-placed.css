@@ -1,0 +1,31 @@
+/* The rest is the same as in the review of an order. */
+.message .order-placed {
+  border-color: var(--leaf);
+}
+
+.order-placed header {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+}
+
+.placed-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: var(--leaf);
+  color: #fff;
+}
+
+.placed-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--leaf);
+}
+
+.placed-id {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,4 +1,5 @@
-import type { ChatReply, Conversation, Question, TurnEvent } from '../api/types'
+import type { Results } from '../api/results'
+import type { ChatReply, Conversation, Question, TurnEvent, TurnStatus } from '../api/types'
 
 export interface Step {
   tool: string
@@ -13,12 +14,24 @@ export interface ChatMessage {
   text: string
   steps: Step[]
   question: Question | null
+  /** How the answer ended. Unknown while it is running, and for older messages. */
+  status: TurnStatus | null
+  /** What the tools returned. Null while it is running, and for the user's messages. */
+  results: Results | null
+}
+
+/** The message that Genie is answering. */
+export interface Running {
+  id: string
+  /** What the server last reported. Before that, it is only being contacted. */
+  phase: 'contacting' | 'working' | 'thinking'
+  isReconnecting: boolean
 }
 
 /** Why the last message could not be answered, and what the user can do about it. */
 export type Problem =
   | { kind: 'rate_limited'; until: number }
-  | { kind: 'model_unavailable'; until: number; text: string }
+  | { kind: 'model_unavailable'; until: number; text: string; mayHaveChanged: boolean }
   | { kind: 'not_delivered'; id: string; input: Input }
   | { kind: 'disconnected'; id: string }
   | { kind: 'conversation_full' }
@@ -26,13 +39,16 @@ export type Problem =
   | { kind: 'unreachable' }
   | { kind: 'other'; text: string }
 
-export type Input = { message: string } | { action: 'review_order' }
+export type Input =
+  | { message: string }
+  /** A button of the question that is shown. */
+  | { answer: 'Yes' | 'No' }
+  | { action: 'review_order' }
 
 export interface ChatState {
   isLoading: boolean
   messages: ChatMessage[]
-  /** The message that Genie is answering. */
-  running: { id: string; isThinking: boolean; isReconnecting: boolean } | null
+  running: Running | null
   /** What a "yes" would approve now. */
   question: Question | null
   /** The user changed the cart after the question was asked. */
@@ -51,7 +67,7 @@ export const EMPTY: ChatState = {
 
 export type ChatAction =
   | { type: 'loading' }
-  | { type: 'loaded'; conversation: Conversation }
+  | { type: 'loaded'; conversation: Conversation; problem?: Problem }
   | { type: 'cleared'; problem?: Problem }
   | { type: 'sent'; id: string; text: string }
   | { type: 'followed'; id: string }
@@ -74,8 +90,10 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return {
         ...EMPTY,
         question,
-        messages: messages.map(({ role, text }, index) => ({
+        problem: action.problem ?? null,
+        messages: messages.map(({ role, text, results = null }, index) => ({
           ...newMessage(`old-${index}`, role, text),
+          results,
           // The question is always the last thing that Genie said.
           question: index === messages.length - 1 ? question : null,
         })),
@@ -89,11 +107,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'followed':
       return follow(state, action.id)
     case 'connected':
-      // Everything is sent again after a lost connection, so start again too.
-      return updateAnswer(
-        { ...state, running: state.running && { ...state.running, isReconnecting: false } },
-        () => ({ steps: [] }),
-      )
+      return { ...state, running: state.running && { ...state.running, isReconnecting: false } }
     case 'reconnecting':
       return { ...state, running: state.running && { ...state.running, isReconnecting: true } }
     case 'event':
@@ -102,11 +116,21 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const { reply, text, now } = action
       const isUnavailable = reply.status === 'model_unavailable'
       return {
-        ...updateAnswer(state, () => ({ text: reply.reply, question: reply.question })),
+        ...updateAnswer(state, () => ({
+          text: reply.reply,
+          question: reply.question,
+          status: reply.status,
+          results: reply.results ?? null,
+        })),
         running: null,
         question: reply.question,
         problem: isUnavailable
-          ? { kind: 'model_unavailable', until: now + (reply.retry_after ?? 0) * 1000, text }
+          ? {
+              kind: 'model_unavailable',
+              until: now + (reply.retry_after ?? 0) * 1000,
+              text,
+              mayHaveChanged: mayHaveChangedCart(state.messages.at(-1)?.steps ?? []),
+            }
           : null,
       }
     }
@@ -114,10 +138,15 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...dropEmptyAnswer(state), running: null, problem: action.problem }
     case 'taken_back': {
       const id = state.running?.id
+      const messages = state.messages.filter(
+        (message) => message.id !== id && message.id !== `${id}-user`,
+      )
       return {
         ...state,
-        messages: state.messages.filter((message) => message.id !== id && message.id !== `${id}-user`),
+        messages,
         running: null,
+        // The server did not read the message, so it still waits for the same answer.
+        question: messages.at(-1)?.question ?? null,
         problem: action.problem,
       }
     }
@@ -127,16 +156,18 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 }
 
 function newMessage(id: string, role: ChatMessage['role'], text: string): ChatMessage {
-  return { id, role, text, steps: [], question: null }
+  return { id, role, text, steps: [], question: null, status: null, results: null }
 }
 
 function follow(state: ChatState, id: string): ChatState {
-  const messages = state.messages.filter((message) => message.id !== id)
+  // After a lost connection, the steps that are already known stay visible.
+  const known = state.messages.find((message) => message.id === id)
+  const messages = state.messages.filter((message) => message !== known)
   return {
     ...state,
     isLoading: false,
-    messages: [...messages, newMessage(id, 'assistant', '')],
-    running: { id, isThinking: true, isReconnecting: false },
+    messages: [...messages, known ?? newMessage(id, 'assistant', '')],
+    running: { id, phase: 'contacting', isReconnecting: false },
     // The new message answers or drops the question.
     question: null,
     isOutdated: false,
@@ -145,20 +176,25 @@ function follow(state: ChatState, id: string): ChatState {
 }
 
 function applyEvent(state: ChatState, event: TurnEvent): ChatState {
-  const running = state.running
-  if (event.event === 'thinking') {
-    return { ...state, running: running && { ...running, isThinking: true } }
-  }
-  if (event.event !== 'tool_started' && event.event !== 'tool_finished') return state
+  const phase = event.event === 'thinking' ? 'thinking' : 'working'
+  const next = { ...state, running: state.running && { ...state.running, phase } } as ChatState
+  if (event.event !== 'tool_started' && event.event !== 'tool_finished') return next
   const isDone = event.event === 'tool_finished'
   const { step, tool } = event.data
   const { code = null, detail = null } = event.event === 'tool_finished' ? event.data : {}
-  return {
-    ...updateAnswer(state, ({ steps }) => ({
-      steps: [...steps.slice(0, step), { tool, isDone, code, detail }],
-    })),
-    running: running && { ...running, isThinking: false },
-  }
+  return updateAnswer(next, ({ steps }) => {
+    // After a lost connection, the server repeats every event. A known result stays.
+    if (!isDone && steps[step]?.isDone) return {}
+    return { steps: [...steps.slice(0, step), { tool, isDone, code, detail }, ...steps.slice(step + 1)] }
+  })
+}
+
+/** Only a refusal is a proof that the cart is still the same. */
+function mayHaveChangedCart(steps: Step[]): boolean {
+  return steps.some(
+    ({ tool, isDone, code }) =>
+      tool === 'add_to_cart' && (!isDone || code === null || code === 'tool_failed'),
+  )
 }
 
 function updateAnswer(

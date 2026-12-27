@@ -23,6 +23,7 @@ from app.agent.approval import Action, Answer, Pending, read_answer
 from app.agent.conversation import Conversation
 from app.agent.grounding import unsupported_claims
 from app.agent.guard import BLOCKED_TOOLS, Guard, find_conflict
+from app.agent.results import FinishedCall, Results, collect
 from app.agent.tools import McpTools, ToolResult, ToolsUnavailableError, connect_tools, refusal
 from app.core.config import Settings
 from app.llm.client import LlmClient, NoAnswerError
@@ -112,16 +113,21 @@ class Turn:
     retry_after: int | None = None  # Seconds, when the model is unavailable.
     pending: Pending | None = None  # The question that the answer asks, if any.
     report: Report = _ignore
+    calls: list[FinishedCall] = field(default_factory=list)
+    results: Results | None = None  # What the tools returned, for showing it to the user.
 
     def start_tool(self, name: str) -> None:
         self.report("tool_started", step=len(self.tools), tool=name)
 
-    def finish_tool(self, name: str, result: ToolResult) -> None:
+    def finish_tool(
+        self, name: str, result: ToolResult, arguments: dict[str, Any] | None = None
+    ) -> None:
         detail = None if result.data is None else summaries.outcome(name, result.data)
         self.report(
             "tool_finished", step=len(self.tools), tool=name, code=result.code, detail=detail
         )
         self.tools.append(ToolUse(name, result.code))
+        self.calls.append(FinishedCall(name, arguments or {}, result))
 
     def count(self, reply: Reply) -> None:
         if reply.usage is not None:
@@ -159,6 +165,9 @@ class Genie:
         turn = Turn(report=report)
         await self._answer(conversation, text, token, turn, is_review)
         turn.pending = conversation.pending
+        turn.results = collect(turn.calls, conversation, turn.text)
+        turn.calls.clear()  # They hold private data, and are no longer needed.
+        conversation.keep_results(turn.results)
         return turn
 
     async def _answer(
@@ -269,7 +278,7 @@ class Genie:
             for call in reply.message.tool_calls:
                 turn.start_tool(call.name)
                 result = await _run_tool(call, conversation, tools, guard)
-                turn.finish_tool(call.name, result)
+                turn.finish_tool(call.name, result, call.arguments)
                 conversation.messages.append(
                     Message(Role.TOOL, result.text, tool_call_id=call.id)
                 )

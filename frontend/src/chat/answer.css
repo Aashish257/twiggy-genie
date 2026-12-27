@@ -1,0 +1,301 @@
+/* What Genie's tools returned: dishes, changes to the cart, and refusals. */
+
+.markdown {
+  display: grid;
+  gap: 0.625rem;
+  justify-self: start;
+  max-width: 100%;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem var(--radius) var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.markdown p {
+  white-space: pre-line;
+}
+
+.markdown ul,
+.markdown ol {
+  display: grid;
+  gap: 0.25rem;
+  padding-left: 1.375rem;
+}
+
+.markdown ul {
+  list-style: disc;
+}
+
+.markdown ol {
+  list-style: decimal;
+}
+
+.markdown li::marker {
+  color: var(--leaf);
+}
+
+.markdown code {
+  padding: 0 0.25rem;
+  border-radius: 0.25rem;
+  background: var(--background);
+}
+
+.recommendations,
+.dishes {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.recommendations > .button-quiet {
+  justify-self: start;
+}
+
+.recommendations-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  align-items: baseline;
+}
+
+.filters {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.dish {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr) auto;
+  gap: 0.5rem 1rem;
+  padding: 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.dish-picture {
+  display: grid;
+  place-items: center;
+  width: 5rem;
+  height: 5rem;
+  border-radius: var(--radius-small);
+  background: var(--leaf-soft);
+  color: var(--leaf);
+  font-size: 2rem;
+}
+
+.dish-text {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dish h3 {
+  font-size: 1.0625rem;
+  line-height: 1.375rem;
+}
+
+.dish-restaurant,
+.dish-allergens {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.dish-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.875rem;
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+  word-spacing: 0.15em; /* Otherwise numbers touch the words. */
+}
+
+.dish-facts li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+}
+
+.dish-facts .icon {
+  color: var(--muted);
+}
+
+/* The mark that is printed on food in India. Its colour is never the only information. */
+.dish-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 1.5px solid;
+  border-radius: 2px;
+}
+
+.dish-mark::after {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: currentcolor;
+  content: '';
+}
+
+.dish-veg .dish-mark {
+  color: var(--leaf);
+}
+
+.dish-egg .dish-mark {
+  color: #a86400;
+}
+
+.dish-nonveg .dish-mark {
+  color: var(--chilli);
+}
+
+.dish-buy {
+  display: grid;
+  gap: 0.375rem;
+  align-content: space-between;
+  justify-items: end;
+}
+
+.dish-price {
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.dish-buy .button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.dish-added {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  word-spacing: 0.15em;
+  color: var(--leaf);
+}
+
+.dish-error {
+  grid-column: 1 / -1;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-small);
+  background: var(--chilli-soft);
+  font-size: 0.9375rem;
+}
+
+.cart-update,
+.nothing-found {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.cart-update {
+  border-left: 4px solid var(--leaf);
+}
+
+.cart-update header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.cart-update header .icon {
+  color: var(--leaf);
+}
+
+.cart-update h3,
+.nothing-found h3,
+.refusal h3 {
+  font-size: 1rem;
+}
+
+.cart-update-shop {
+  margin-left: auto;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.cart-changes {
+  font-weight: 600;
+  color: var(--leaf-dark);
+}
+
+.cart-update-note {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.cart-update-warning {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius-small);
+  background: var(--turmeric-soft);
+  font-size: 0.9375rem;
+}
+
+.cart-update-warning .icon {
+  flex: none;
+  margin-top: 0.1875rem;
+}
+
+.nothing-found {
+  gap: 0.25rem;
+  border-style: dashed;
+}
+
+.refusal {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  border-left: 4px solid var(--chilli);
+  border-radius: var(--radius-small);
+  background: var(--chilli-soft);
+  overflow-wrap: anywhere;
+}
+
+.refusal .icon {
+  flex: none;
+  margin-top: 0.1875rem;
+  color: var(--chilli);
+}
+
+/* The cart is already beside the chat. */
+@media (min-width: 56.01rem) {
+  .dish-buy .open-cart {
+    display: none;
+  }
+}
+
+@media (max-width: 40rem) {
+  .dish {
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .dish-picture {
+    width: 3.5rem;
+    height: 3.5rem;
+    font-size: 1.5rem;
+  }
+
+  .dish-buy {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+}

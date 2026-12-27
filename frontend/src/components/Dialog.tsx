@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 
 interface Props {
@@ -12,7 +12,9 @@ interface Props {
 export default function Dialog({ title, className = '', onClose, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
 
-  useEffect(() => {
+  // Not a normal effect: that one ends after the element is gone, and closing it could no longer
+  // return the focus to where it was.
+  useLayoutEffect(() => {
     const element = dialog.current!
     element.showModal()
     return () => element.close()
@@ -24,6 +26,8 @@ export default function Dialog({ title, className = '', onClose, children }: Pro
       className={className}
       aria-label={title}
       onCancel={(event) => {
+        // In React, this event also arrives from a dialog inside this one.
+        if (event.target !== dialog.current) return
         event.preventDefault()
         onClose()
       }}

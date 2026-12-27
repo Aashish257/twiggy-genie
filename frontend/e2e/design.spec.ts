@@ -10,6 +10,11 @@ async function check(page: Page): Promise<void> {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )
   expect(overflow, 'nothing is wider than the screen').toBeLessThanOrEqual(0)
+  const below = await page.evaluate(() => {
+    const { scrollHeight, clientHeight } = document.documentElement
+    return document.querySelector('.app') ? scrollHeight - clientHeight : 0
+  })
+  expect(below, 'only the content scrolls, not the whole page').toBeLessThanOrEqual(0)
 }
 
 test('every page is accessible and fits the screen', async ({ page }) => {
@@ -25,10 +30,13 @@ test('every page is accessible and fits the screen', async ({ page }) => {
   await check(page)
   if (isMobile(page)) await page.getByRole('button', { name: 'Close' }).click()
   await review(page)
-  await expect(page.getByText('Question 1 of 2')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Review your order' })).toBeVisible()
   await check(page)
-  await page.getByRole('button', { name: 'Yes, continue' }).click()
-  await page.getByRole('button', { name: /Place order/ }).click()
+  await page.getByRole('button', { name: 'Continue to final approval' }).click()
+  const final = page.getByRole('button', { name: /^Place order/ })
+  await expect(final).toBeEnabled()
+  await check(page)
+  await final.click()
   await page.getByRole('link', { name: 'Track your order' }).click()
   await page.getByRole('button', { name: 'Cancel order' }).click()
   await check(page)
@@ -36,7 +44,7 @@ test('every page is accessible and fits the screen', async ({ page }) => {
   await expect(page.getByRole('dialog')).toBeHidden()
   await check(page)
   await page.goto('/profile')
-  await expect(page.getByRole('button', { name: 'Save profile' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save preferences' })).toBeVisible()
   await check(page)
 })
 
@@ -46,6 +54,14 @@ test('a very small screen', async ({ page }) => {
   await say(page, 'A feast')
   await expect(page.getByText('I added')).toBeVisible()
   await review(page)
-  await expect(page.getByText('Question 1 of 2')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Review your order' })).toBeVisible()
+  await check(page)
+  // A conversation that is much longer than the screen.
+  await page.getByRole('button', { name: 'Continue to final approval' }).click()
+  const final = page.getByRole('button', { name: /^Place order/ })
+  await expect(final).toBeEnabled()
+  await check(page)
+  await final.click()
+  await expect(page.getByText('Your order is placed.')).toBeVisible()
   await check(page)
 })

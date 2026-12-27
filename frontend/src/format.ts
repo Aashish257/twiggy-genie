@@ -7,7 +7,8 @@ const time = new Intl.DateTimeFormat('en-IN', { timeStyle: 'short' })
 export const rupees = (amount: string) => money.format(Number(amount)).replace(/\.00$/, '')
 export const formatDateTime = (value: string) => dateTime.format(new Date(value))
 export const formatTime = (value: string) => time.format(new Date(value))
-export const count = (number: number, one: string) => `${number} ${one}${number === 1 ? '' : 's'}`
+export const count = (number: number, one: string, many = `${one}s`) =>
+  `${number} ${number === 1 ? one : many}`
 
 export function formatWait(seconds: number): string {
   if (seconds < 60) return count(seconds, 'second')
@@ -17,8 +18,8 @@ export function formatWait(seconds: number): string {
 export const DIETS: Record<Diet, string> = {
   veg: 'Vegetarian',
   jain: 'Jain',
-  eggetarian: 'Vegetarian with egg',
-  nonveg: 'Everything',
+  eggetarian: 'Eggetarian',
+  nonveg: 'Non-vegetarian',
 }
 
 export const ALLERGENS: Record<Allergen, string> = {

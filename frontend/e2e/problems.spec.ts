@@ -5,7 +5,9 @@ test('steps appear while Genie is still working, and a reload continues', async 
   const user = await signedIn(page)
   await say(page, 'slow noodles')
 
-  await expect(page.getByText('Found restaurants: 1 restaurant')).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Steps' })).toContainText(
+    'Searched restaurants1 restaurant',
+  )
   await expect(page.getByText('Thinking…')).toBeVisible()
   await expect(page.getByText('I added')).toBeHidden()
   await page.reload()
@@ -49,7 +51,7 @@ test('ordering still works when the language model does not', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeEnabled()
 
   await review(page)
-  await page.getByRole('button', { name: 'Place order · ₹100' }).click()
+  await page.getByRole('button', { name: 'Confirm & place order · ₹100' }).click()
   await expect(page.getByText('Your order is placed.')).toBeVisible()
 })
 
@@ -71,7 +73,7 @@ test('an allergy that cannot be checked also blocks the button', async ({ page }
   await review(page)
 
   await expect(page.getByText('I cannot check for this allergy: sesame')).toHaveCount(2)
-  await expect(page.getByRole('button', { name: /Place order/ })).toBeHidden()
+  await expect(page.getByRole('button', { name: /place order/ })).toBeHidden()
   expect(await orderCount(user)).toBe(0)
 })
 
@@ -86,15 +88,15 @@ test('the cart enforces the budget, and a change makes the preview old', async (
   await expect(cart.getByRole('alert')).toContainText('budget')
   await expect(cart.locator('output')).toHaveText('2')
   await cart.getByRole('button', { name: 'Review order' }).click()
-  await expect(page.getByRole('button', { name: 'Place order · ₹500' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Confirm & place order · ₹500' })).toBeVisible()
 
   cart = await openCart(page)
   await cart.getByRole('button', { name: 'One less' }).click()
   await expect(cart.locator('.total')).toContainText('₹250')
   if (isMobile(page)) await cart.getByRole('button', { name: 'Close' }).click()
-  await expect(page.getByRole('button', { name: /Place order/ })).toBeHidden()
+  await expect(page.getByRole('button', { name: /place order/ })).toBeHidden()
   await page.getByRole('button', { name: 'Review again' }).click()
-  await expect(page.getByRole('button', { name: 'Place order · ₹250' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Confirm & place order · ₹250' })).toBeVisible()
 
   cart = await openCart(page)
   await cart.getByRole('button', { name: 'Remove Chicken Noodles' }).click()
@@ -118,7 +120,7 @@ test('an ended session keeps the draft and the conversation', async ({ page }) =
   const email = `ravi-${Date.now()}@example.com`
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
-  await page.getByRole('button', { name: 'Create your account' }).click()
+  await page.getByRole('button', { name: 'Create account' }).click()
   await page.getByRole('link', { name: 'Chat', exact: true }).click()
   await say(page, 'Hello')
   await expect(page.getByText('What do you feel like eating?')).toBeVisible()
@@ -138,4 +140,37 @@ test('an ended session keeps the draft and the conversation', async ({ page }) =
 
   await expect(page.getByLabel('Message to Genie')).toHaveValue('My unsent message')
   await expect(page.getByText('What do you feel like eating?')).toBeVisible()
+})
+
+test('after the cart has changed, a failed message is not sent again', async ({ page }) => {
+  const user = await signedIn(page)
+  await say(page, 'noodles, then break')
+
+  await expect(page.getByRole('alert')).toContainText('your message is not sent again')
+  await expect(page.getByRole('region', { name: 'Cart updated' })).toContainText('Added 1 ×')
+  await expect(page.getByRole('button', { name: /Try again/ })).toBeHidden()
+  expect((await user.api.get('/cart')).items).toMatchObject([{ quantity: 1 }])
+
+  await page.locator('.recovery').getByRole('button', { name: 'Review order' }).click()
+  await expect(page.getByRole('button', { name: 'Confirm & place order · ₹250' })).toBeVisible()
+  expect(await orderCount(user)).toBe(0)
+})
+
+test('trying again sends the message once, and the orders stay within reach', async ({ page }) => {
+  await signedIn(page)
+  await say(page, 'You are unavailable')
+  const again = page.getByRole('button', { name: 'Try again', exact: true })
+  await expect(again).toBeEnabled({ timeout: 10_000 })
+  let sent = 0
+  page.on('request', (request) => {
+    if (request.url().endsWith('/chat/stream')) sent += 1
+  })
+
+  await again.dblclick()
+
+  await expect(page.getByRole('button', { name: /Try again/ })).toBeVisible()
+  await expect(page.getByText('You are unavailable')).toHaveCount(2)
+  expect(sent).toBe(1)
+  await page.getByRole('link', { name: 'See my orders' }).click()
+  await expect(page).toHaveURL('/orders')
 })

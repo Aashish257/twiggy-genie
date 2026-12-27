@@ -1,0 +1,305 @@
+.auth {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 100dvh;
+}
+
+/* Brand */
+
+.auth-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  justify-content: space-between;
+  grid-row: 1;
+  min-height: clamp(8.5rem, 24svh, 14rem);
+  /* The form covers the lowest part. */
+  padding: 1.25rem 1.25rem 2.5rem;
+  background:
+    linear-gradient(100deg, rgb(9 61 45 / 92%), rgb(9 61 45 / 78%) 50%, rgb(9 61 45 / 15%)),
+    url('../assets/indian-curries.webp') center 52% / cover var(--leaf-dark);
+  color: #fff;
+}
+
+.auth-brand .logo {
+  color: #fff;
+  font-size: 1.25rem;
+}
+
+.auth-brand .logo svg {
+  fill: var(--accent);
+}
+
+.auth-brand .logo-stem {
+  stroke: var(--accent);
+}
+
+.auth-slogan {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.auth-slogan span {
+  display: block;
+  color: #f4bd68;
+}
+
+.auth-about {
+  display: none;
+}
+
+/* Form */
+
+.auth-main {
+  position: relative; /* Above the photo, which comes later. */
+  z-index: 1;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  grid-row: 2;
+  margin-top: -1.25rem;
+  padding: 1.75rem 1.25rem 1.5rem;
+  border-radius: 1.25rem 1.25rem 0 0;
+  background: var(--background);
+}
+
+.auth-content {
+  display: grid;
+  gap: 1.5rem;
+  width: min(26.25rem, 100%);
+}
+
+.auth-content h1 {
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.auth-content .lead {
+  margin-top: 0.375rem;
+}
+
+.auth-form {
+  display: grid;
+  gap: 1.125rem;
+}
+
+.auth-content .notice {
+  padding: 0.625rem 0.875rem;
+  font-size: 0.9375rem;
+}
+
+.field-control {
+  position: relative;
+}
+
+.field-control > .icon {
+  position: absolute;
+  top: calc(50% - 0.625em);
+  left: 0.875rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.auth .field-control input {
+  min-height: 3rem;
+  padding: 0.625rem 3.25rem 0.625rem 2.875rem;
+  text-overflow: ellipsis;
+}
+
+.auth .field-control input:hover:enabled:not([aria-invalid], :focus-visible) {
+  border-color: var(--leaf);
+}
+
+.auth input[aria-invalid]:focus-visible {
+  outline-color: var(--chilli);
+}
+
+.auth .button,
+.auth input {
+  word-spacing: inherit;
+}
+
+.field-action {
+  position: absolute;
+  top: calc(50% - 1.375rem);
+  right: 0.125rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--muted);
+}
+
+.field-action:hover {
+  color: var(--leaf);
+}
+
+.field-action:focus-visible {
+  outline: 2px solid var(--leaf);
+  outline-offset: -4px;
+  box-shadow: none;
+}
+
+.auth .hint {
+  display: flex;
+  gap: 0.375rem;
+  align-items: center;
+}
+
+.auth .hint-met {
+  display: inline-flex;
+  gap: 0.375rem;
+  align-items: center;
+  color: var(--leaf);
+}
+
+.auth .field-error {
+  font-weight: 500;
+}
+
+.auth-form .button {
+  gap: 0.625rem;
+  min-height: 3rem;
+  margin-top: 0.375rem;
+}
+
+.auth-form .button:enabled {
+  box-shadow: 0 1px 2px rgb(9 61 45 / 24%), 0 4px 12px rgb(9 61 45 / 12%);
+}
+
+.auth-form .button[aria-busy='true'] {
+  border-color: var(--leaf);
+  background: var(--leaf);
+  color: #fff;
+  cursor: progress;
+}
+
+.spinner {
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 2px solid rgb(255 255 255 / 35%);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 4s;
+  }
+}
+
+.auth-switch {
+  text-align: center;
+  color: var(--muted);
+}
+
+.auth-switch a {
+  display: inline-block;
+  padding: 0.625rem 0.25rem;
+  font-weight: 600;
+}
+
+/* A phone on its side, or with little room. */
+@media (max-height: 30rem) and (max-width: 47.99rem) {
+  .auth-brand {
+    min-height: 0;
+  }
+
+  .auth-intro {
+    display: none;
+  }
+}
+
+/* Side by side */
+@media (min-width: 48rem) {
+  .auth {
+    grid-template-rows: 1fr;
+    grid-template-columns: 2fr 3fr;
+  }
+
+  .auth-brand {
+    position: sticky;
+    top: 0;
+    grid-area: 1 / 1;
+    height: 100dvh;
+    padding: 2rem;
+    background-image:
+      linear-gradient(
+        rgb(9 61 45 / 85%),
+        rgb(9 61 45 / 72%) 10%,
+        rgb(9 61 45 / 12%) 28%,
+        rgb(9 61 45 / 12%) 48%,
+        rgb(9 61 45 / 86%) 70%,
+        rgb(9 61 45 / 95%)
+      ),
+      url('../assets/indian-curries.webp');
+    background-position: center;
+  }
+
+  .auth-slogan {
+    font-size: 1.75rem;
+  }
+
+  .auth-about {
+    display: block;
+    max-width: 26rem;
+    margin-top: 0.75rem;
+    color: #e6eee9;
+  }
+
+  .auth-main {
+    align-content: center;
+    grid-area: 1 / 2;
+    margin: 0;
+    padding: 2rem;
+    border-radius: 0;
+  }
+}
+
+/* Little height, so the text covers the whole photo. */
+@media (min-width: 48rem) and (max-height: 40rem) {
+  .auth-brand {
+    padding-top: 1.25rem;
+    background-image:
+      linear-gradient(rgb(9 61 45 / 86%), rgb(9 61 45 / 86%)),
+      url('../assets/indian-curries.webp');
+  }
+}
+
+@media (min-width: 64rem) {
+  .auth {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .auth-brand {
+    padding: 2.5rem 3rem 3rem;
+  }
+
+  .auth-slogan {
+    font-size: clamp(2rem, 2.8vw, 2.75rem);
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+  }
+
+  .auth-about {
+    font-size: 1.0625rem;
+  }
+
+  .auth-content h1 {
+    font-size: 2rem;
+  }
+}

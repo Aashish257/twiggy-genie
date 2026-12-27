@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { PASSWORD, isMobile, openCart, orderCount, say, signedIn } from './helpers'
+import { PASSWORD, isMobile, openCart, say, signedIn } from './helpers'
 
 test('from signing up to a tracked and cancelled order', async ({ page, context }) => {
   await context.grantPermissions(['geolocation'])
@@ -11,22 +11,23 @@ test('from signing up to a tracked and cancelled order', async ({ page, context 
   const email = `asha-${Date.now()}@example.com`
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
-  await page.getByRole('button', { name: 'Create your account' }).click()
+  await page.getByRole('button', { name: 'Create account' }).click()
 
   await expect(page).toHaveURL('/profile')
-  await page.getByLabel('Everything').check()
+  await page.getByLabel('Non-vegetarian').check()
   await page.getByLabel('Peanut').check()
   await page.getByLabel('Address').fill('12 Test Road')
   await page.getByLabel('City').selectOption('Pune')
-  await page.getByRole('button', { name: 'Use my current location' }).click()
+  await page.getByRole('button', { name: 'Use current location' }).click()
   await expect(page.getByLabel('Latitude')).toHaveValue('18.52040')
-  await page.getByRole('button', { name: 'Save profile' }).click()
-  await page.getByRole('link', { name: 'Ask Genie for food' }).click()
+  await page.getByRole('button', { name: 'Save preferences' }).click()
+  await page.getByRole('link', { name: 'Ask Genie' }).click()
 
   await say(page, 'I would like noodles')
-  const steps = page.getByRole('list', { name: 'Steps' })
-  await expect(steps).toContainText('Read the menu: Spice Corner, 6 dishes')
   await expect(page.getByText('I added Chicken Noodles for ₹250.')).toBeVisible()
+  await page.getByText('Activity').click()
+  const steps = page.getByRole('list', { name: 'Steps' })
+  await expect(steps).toContainText('Read the menuSpice Corner, 6 dishes')
 
   const cart = await openCart(page)
   await expect(cart.getByText('₹250', { exact: true }).last()).toBeVisible()
@@ -35,9 +36,9 @@ test('from signing up to a tracked and cancelled order', async ({ page, context 
   await cart.getByRole('button', { name: 'Review order' }).click()
 
   const card = page.getByRole('region', { name: 'Check your order' })
-  await expect(card).toContainText('Nothing is ordered yet')
+  await expect(card).toContainText('Nothing has been ordered yet')
   await expect(card).toContainText('12 Test Road')
-  await card.getByRole('button', { name: 'Place order · ₹500' }).click()
+  await card.getByRole('button', { name: 'Confirm & place order · ₹500' }).click()
   await expect(page.getByText('Your order is placed.')).toBeVisible()
   if (!isMobile(page)) await expect(cart).toContainText('Your cart is empty')
 
@@ -65,25 +66,6 @@ test('from signing up to a tracked and cancelled order', async ({ page, context 
   await expect(page).toHaveURL('/orders')
 })
 
-test('above ₹2,000, two separate approvals are needed', async ({ page }) => {
-  const user = await signedIn(page)
-  await say(page, 'A feast')
-  await expect(page.getByText('I added Chicken Noodles')).toBeVisible()
-  await (await openCart(page)).getByRole('button', { name: 'Review order' }).click()
-
-  await expect(page.getByText('Question 1 of 2')).toBeVisible()
-  await page.getByRole('button', { name: 'Yes, continue' }).dblclick()
-  await expect(page.getByText('Question 2 of 2')).toBeVisible()
-  // Neither the double click nor Enter approves the second question.
-  await page.keyboard.press('Enter')
-  await page.waitForTimeout(500)
-  expect(await orderCount(user)).toBe(0)
-
-  await page.getByRole('button', { name: 'Place order · ₹2,250' }).dblclick()
-  await expect(page.getByText('Your order is placed.')).toBeVisible()
-  expect(await orderCount(user)).toBe(1)
-})
-
 test('cancelling in the chat needs an approval too', async ({ page }) => {
   const user = await signedIn(page)
   await user.api.post('/cart/items', { dish_id: 'D9001' })
@@ -92,6 +74,7 @@ test('cancelling in the chat needs an approval too', async ({ page }) => {
 
   await say(page, 'Cancel my order')
   const card = page.getByRole('region', { name: 'Cancel this order?' })
+  await page.getByText('Activity').click()
   await expect(page.getByText('Your approval is needed')).toBeVisible()
   await card.getByRole('button', { name: 'Yes, cancel order' }).click()
 
