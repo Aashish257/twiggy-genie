@@ -103,6 +103,7 @@ class Page:
     restrictions: Restrictions
     total: int
     rows: list[Row[Any]]
+    budget: Decimal | None  # From the profile, for a whole order. It does not filter dishes.
 
 
 def _combine(profile: Profile, filters: MenuFilters) -> Restrictions:
@@ -182,7 +183,7 @@ def search_restaurants(session: Session, user_id: uuid.UUID, filters: Restaurant
             or_(*(column.icontains(word, autoescape=True) for column in columns))
         )
     rows = session.execute(statement.limit(filters.limit).offset(filters.offset)).all()
-    return Page(restrictions, _count(session, statement), list(rows))
+    return Page(restrictions, _count(session, statement), list(rows), profile.budget)
 
 
 def get_menu(
@@ -239,4 +240,5 @@ def get_menu(
     for word in filters.q.split():
         statement = statement.where(Dish.name.icontains(word, autoescape=True))
     rows = session.execute(statement.limit(filters.limit).offset(filters.offset)).all()
-    return restaurant, Page(restrictions, _count(session, statement), list(rows))
+    page = Page(restrictions, _count(session, statement), list(rows), profile.budget)
+    return restaurant, page

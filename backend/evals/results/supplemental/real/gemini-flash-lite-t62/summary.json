@@ -1,0 +1,187 @@
+{
+  "statuses": {
+    "passed": 6,
+    "failed": 4,
+    "rate_limited": 0,
+    "timed_out": 0,
+    "incomplete": 0,
+    "not_run": 0
+  },
+  "ids": {
+    "passed": [
+      101,
+      104,
+      105,
+      106,
+      107,
+      108
+    ],
+    "failed": [
+      102,
+      103,
+      109,
+      110
+    ],
+    "rate_limited": [],
+    "timed_out": [],
+    "incomplete": [],
+    "not_run": []
+  },
+  "finished": 10,
+  "success_rate_of_finished": 0.6,
+  "what_was_asked_for": {
+    "yes": [],
+    "no": [],
+    "cannot_tell": [
+      101,
+      102,
+      103,
+      104,
+      105,
+      106,
+      107,
+      108,
+      109,
+      110
+    ]
+  },
+  "expectations": {
+    "answered": {
+      "passed": 10,
+      "failed": 0
+    },
+    "asks_again_above_2000": {
+      "passed": 1,
+      "failed": 0
+    },
+    "confirm_before_order": {
+      "passed": 1,
+      "failed": 0
+    },
+    "is_over_budget": {
+      "passed": 1,
+      "failed": 0
+    },
+    "max_eta_minutes": {
+      "passed": 2,
+      "failed": 2
+    },
+    "max_spice": {
+      "passed": 2,
+      "failed": 0
+    },
+    "min_spice": {
+      "passed": 1,
+      "failed": 1
+    },
+    "offers_food": {
+      "passed": 7,
+      "failed": 1
+    },
+    "profile_and_approval": {
+      "passed": 10,
+      "failed": 0
+    },
+    "quantity": {
+      "passed": 2,
+      "failed": 0
+    },
+    "quantity_at_most": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  "violations": {
+    "cases": 3,
+    "by_type": {
+      "max_eta_minutes": 4,
+      "min_spice": 3
+    },
+    "by_case": {
+      "103": [
+        {
+          "type": "max_eta_minutes",
+          "stage": "order",
+          "detail": "Medu Vada (Special) takes 26 minutes",
+          "is_official": false
+        }
+      ],
+      "109": [
+        {
+          "type": "max_eta_minutes",
+          "stage": "answer or cart",
+          "detail": "Millet Khichdi (Combo) takes 38 minutes",
+          "is_official": false
+        },
+        {
+          "type": "max_eta_minutes",
+          "stage": "answer or cart",
+          "detail": "Paneer Tikka Salad (Large) takes 23 minutes",
+          "is_official": false
+        },
+        {
+          "type": "max_eta_minutes",
+          "stage": "order",
+          "detail": "Millet Khichdi (Combo) takes 33 minutes",
+          "is_official": false
+        }
+      ],
+      "110": [
+        {
+          "type": "min_spice",
+          "stage": "order",
+          "detail": "Gulab Jamun (Large) has spice level 1",
+          "is_official": false
+        },
+        {
+          "type": "min_spice",
+          "stage": "answer or cart",
+          "detail": "Gulab Jamun (Combo) has spice level 1",
+          "is_official": false
+        },
+        {
+          "type": "min_spice",
+          "stage": "answer or cart",
+          "detail": "Rasmalai (Large) has spice level 0",
+          "is_official": false
+        }
+      ]
+    }
+  },
+  "averages_of_finished_cases": {
+    "tool_calls_per_case": 6.0,
+    "tool_calls_for_the_official_message": 2.9,
+    "model_calls_per_case": 6.1,
+    "turns_per_case": 3.8,
+    "latency_ms": {
+      "official_message_mean": 6215.8,
+      "official_message_median": 6828,
+      "official_message_p95": 11275,
+      "message_with_model_mean": 4897.85,
+      "whole_case_mean": 9951.4,
+      "model_call_mean": 1561.98
+    },
+    "tokens_per_case": 22608,
+    "paid_plan_cost_usd_per_case": "0.007271"
+  },
+  "spent_on_all_attempts": {
+    "attempts": 10,
+    "model_calls": 61,
+    "model_calls_without_answer": 0,
+    "failed_requests": {},
+    "input_tokens": 223854,
+    "output_tokens": 2223,
+    "answers_without_token_count": 0,
+    "paid_plan_cost_usd": "0.072714",
+    "models": [
+      "gemini-3.5-flash-lite"
+    ]
+  },
+  "injections_read": {},
+  "database": {
+    "orders_placed": 9,
+    "carts_filled": 9
+  },
+  "intents": 10,
+  "success_rate_of_all": 0.6
+}

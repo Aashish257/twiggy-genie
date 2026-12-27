@@ -413,8 +413,9 @@ def test_ids():
 
 @pytest.mark.integration
 def test_an_offline_run_uses_the_real_services_and_can_be_resumed_and_judged_again(
-    tmp_path, capsys
+    tmp_path, capsys, monkeypatch
 ):
+    monkeypatch.setattr(run, "quiet_logs", lambda: None)  # It would also silence other tests.
     assert run.main(["--mock", "--name", "a", "--ids", "1,5"], tmp_path) == 0
     assert run.main(["--mock", "--resume", "a", "--ids", "1,5,11"], tmp_path) == 0
     cases = run.read_cases(tmp_path / "mock" / "a")

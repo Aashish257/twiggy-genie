@@ -285,9 +285,10 @@ def test_a_loop_is_stopped_without_running_the_last_call(api: TestClient) -> Non
 
     assert (answer["status"], answer["model_calls"]) == ("step_limit", 4)
     assert user.quantities() == {"D9001": 2}  # Setting it to 3 was asked for but never run.
+    assert "cart may already have changed" in answer["reply"]
+    assert model.requests[3].tools == ()  # Asked for an answer, not for another call.
     user.say("And now?")
     assert_history_is_complete(model.requests[4])
-    assert results(model.requests[4])[-1]["code"] == "tool_not_run"
 
 
 def test_a_slow_model_is_stopped(api: TestClient) -> None:

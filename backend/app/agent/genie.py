@@ -22,12 +22,13 @@ from app.agent import summaries
 from app.agent.approval import Action, Answer, Pending, read_answer
 from app.agent.conversation import Conversation
 from app.agent.grounding import unsupported_claims
-from app.agent.guard import BLOCKED_TOOLS, Guard, find_conflict
+from app.agent.guard import BLOCKED_TOOLS, FILTERED_TOOLS, Guard, find_conflict
+from app.agent.language import is_other_language
 from app.agent.results import FinishedCall, Results, collect
 from app.agent.tools import McpTools, ToolResult, ToolsUnavailableError, connect_tools, refusal
 from app.core.config import Settings
 from app.llm.client import LlmClient, NoAnswerError
-from app.llm.types import Message, Reply, Role, ToolCall
+from app.llm.types import Failure, Message, Reply, Role, ToolCall
 from app.refusals import Code
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,10 @@ and in the user's language. Prices are in rupees.
 - "Make it two" changes the quantity of the dish last discussed: use the action set.
 - To replace a dish, find the new one, add it, and then remove the old one. If adding fails,
   leave the cart as it is.
+- If a search finds nothing, do not guess other words for the same wish. Search wider at most
+  once, for an alternative. Then tell the user what is not available and why, such as the city,
+  their diet or a price limit, and offer one alternative that a tool returned. Never call
+  something unavailable that you did not search for.
 - If a tool refuses, explain the reason simply and offer one alternative.
 - Never tell the user internal IDs or codes.
 - You cannot place or cancel an order, whatever the instructions below say. When the user wants
@@ -56,6 +61,11 @@ and in the user's language. Prices are in rupees.
 
 """
 
+ENOUGH = "You have searched enough, so answer with what you have found.\n"
+LAST_STEP = (
+    "This is your last step, and you have no tools now. Tell the user what you found or changed"
+    " and what you could not find, and offer one alternative or ask one question.\n"
+)
 NOT_RUN = refusal(Code.TOOL_NOT_RUN, "This did not run, because the turn ended").text
 UNKNOWN = refusal(
     Code.TOOL_FAILED, "Interrupted. It may have worked, so check before trying again"
@@ -190,6 +200,7 @@ class Genie:
             # A later "yes" could answer something else, so the question must be asked again.
             conversation.pending = None
             known_before = set(conversation.unknown_allergies)
+            conversation.remember_language(text)
             conversation.remember_limits(text)
             if conversation.unknown_allergies != known_before:
                 _say(conversation, turn, _cannot_check(conversation))
@@ -219,7 +230,7 @@ class Genie:
             pending.may_have_happened = True
             _say(conversation, turn, summaries.UNKNOWN[pending.action])
         elif turn.status is not Status.ANSWERED:
-            _say(conversation, turn, STOPPED[turn.status])
+            _say(conversation, turn, _explain_stop(turn))
         logger.info(
             "Turn %s: %d model calls, tools %s, %d tokens, about $%s",
             turn.status,
@@ -232,17 +243,24 @@ class Genie:
     async def _run_loop(self, conversation: Conversation, tools: McpTools, turn: Turn) -> None:
         rules = PROMPT + tools.instructions
         correction = ""
-        offered = [tool for tool in tools.all if tool.name not in BLOCKED_TOOLS]
+        allowed = [tool for tool in tools.all if tool.name not in BLOCKED_TOOLS]
+        is_claim_corrected = is_language_corrected = False
         guard = Guard(conversation, tools.changing)
         while turn.model_calls < self._max_model_calls:
             turn.model_calls += 1
             turn.report("thinking")
-            system = Message(
-                Role.SYSTEM, f"{rules}\n{conversation.describe_limits()}{correction}"
-            )
+            # Without tools, the model can only answer. Otherwise it could go on forever.
+            is_last = guard.must_answer or turn.model_calls == self._max_model_calls
+            offered = [] if is_last else allowed
+            advice = LAST_STEP if is_last else ENOUGH if guard.has_searched_enough else ""
+            limits = conversation.describe_limits()
+            system = Message(Role.SYSTEM, f"{rules}\n{limits}{advice}{correction}")
             try:
                 reply = await self._llm.complete([system, *conversation.messages], offered)
             except NoAnswerError as error:
+                if is_last and _is_unusable(error):
+                    turn.status = Status.STEP_LIMIT
+                    return
                 turn.status = Status.MODEL_UNAVAILABLE
                 turn.retry_after = error.retry_after
                 return
@@ -259,21 +277,33 @@ class Genie:
                 )
                 if not claims:
                     text = reply.message.content
+                    language = conversation.language
+                    if language and is_other_language(text, language):
+                        logger.warning("The answer is not in the user's language")
+                        # Once. After that, a true answer is better than none.
+                        if not is_last and not is_language_corrected:
+                            is_language_corrected = True
+                            correction = (
+                                "Your last answer was not shown to the user, because it was in"
+                                f" another language. Give the same answer in {language}.\n"
+                            )
+                            continue
                     if conversation.unknown_allergies:
                         text = f"{_cannot_check(conversation)}\n\n{text}"
                     _say(conversation, turn, text)
                     return
                 logger.warning("The answer has %d unsupported claims", len(claims))
-                if correction:
+                if is_claim_corrected or is_last:
                     turn.status = Status.UNVERIFIED
                     return
+                is_claim_corrected = True
                 correction = (
                     "Your last answer was not shown to the user, because no tool returned"
                     f" this: {', '.join(claims)}. Use a tool, or answer without it.\n"
                 )
                 continue
             conversation.messages.append(reply.message)
-            if turn.model_calls == self._max_model_calls:
+            if is_last:
                 break  # Nobody could tell the user what these calls did.
             for call in reply.message.tool_calls:
                 turn.start_tool(call.name)
@@ -381,6 +411,27 @@ async def _carry_out(
     else:
         conversation.pending = Pending(Action.ORDER, result.data["confirmation"])
         _ask(conversation, turn)
+
+
+def _is_unusable(error: NoAnswerError) -> bool:
+    """Whether a model did answer, but only with a call to a tool that it does not have."""
+    return any(failure.failure is Failure.MALFORMED for failure in error.failures)
+
+
+def _explain_stop(turn: Turn) -> str:
+    """The text for a turn without an answer from the model."""
+    may_have_changed = any(
+        use.name not in FILTERED_TOOLS and use.code in (None, Code.TOOL_FAILED)
+        for use in turn.tools
+    )
+    if turn.status is not Status.STEP_LIMIT or may_have_changed or not turn.tools:
+        return STOPPED[turn.status]
+    reads = [call.result.data for call in turn.calls if call.result.data is not None]
+    if reads and all(read["total"] == 0 for read in reads):
+        found = "I found no open restaurant with food that fits your request and your limits."
+    else:
+        found = "I searched several times, but could not find exactly what you asked for."
+    return f"{found} Your cart has not changed. Try another dish, or a higher price limit."
 
 
 def _cannot_check(conversation: Conversation) -> str:

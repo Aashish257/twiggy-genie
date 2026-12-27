@@ -332,7 +332,7 @@ To continue, send the `conversation_id` with the next message, such as "Make it 
 | `status`            | Meaning                                                                          |
 | ------------------- | -------------------------------------------------------------------------------- |
 | `answered`          | Genie answered or asked a question                                               |
-| `step_limit`, `timed_out` | It took too many steps or too long. The cart may have changed               |
+| `step_limit`, `timed_out` | It took too many steps or too long. The reply says whether the cart may have changed |
 | `model_unavailable` | No language model answered. `retry_after` can say how many seconds to wait       |
 | `tools_unavailable` | The MCP server cannot be reached. Check `AGENT_MCP_URL`                          |
 | `unverified`        | The model twice stated a price, time or order status that no tool returned       |
@@ -415,6 +415,7 @@ cd backend
 .venv/bin/python -m evals.run --mock          # Offline test, about 20 seconds
 .venv/bin/python -m evals.run --name first    # The model from .env. Uses quota
 .venv/bin/python -m evals.run --resume first  # Continue after a stop or a rate limit
+.venv/bin/python -m evals.run --suite supplemental --name first  # Delivery time, spice, quantity
 ```
 
 It needs PostgreSQL and the [official files](data/README.md), and works in a temporary database. Reports are written to `backend/evals/results/`. [How it works, how cases are judged, and its limits](backend/evals/README.md).

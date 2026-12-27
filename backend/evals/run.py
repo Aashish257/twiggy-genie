@@ -15,18 +15,19 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from app.core.config import Settings
 from app.llm.client import LlmClient
+from evals import grading, report, supplemental
 from evals.conversation import play
 from evals.dataset import CHECKSUMS, Dataset, DatasetError, load_dataset
-from evals.grading import FINISHED, INCOMPLETE, RATE_LIMITED, grade
+from evals.grading import FINISHED, INCOMPLETE, RATE_LIMITED
 from evals.mock_model import RuleModel
-from evals.report import write_reports
 from evals.server import MeteredClient, RunningServer, quiet_logs, running_server
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -35,6 +36,7 @@ RESULTS = Path(__file__).resolve().parent / "results"
 CALLS_PER_MESSAGE = 5
 LONGEST_WAIT = 120  # Seconds. A longer rate limit is probably the daily one.
 ATTEMPTS_IN_A_RUN = 3
+Grade = Callable[[dict[str, Any], dict[str, Any], Dataset], dict[str, Any]]
 UNFINISHED_IN_A_ROW = 3  # Then something is broken, and more requests would be wasted.
 
 
@@ -44,6 +46,10 @@ class UsageError(Exception):
 
 class OutOfQuotaError(Exception):
     """The provider refuses more requests for now, or the limit of this run is reached."""
+
+
+# The judge and the reports of each suite.
+SUITES = {"official": (grading.grade, report), "supplemental": (supplemental.grade, supplemental)}
 
 
 class Pace:
@@ -155,7 +161,12 @@ def open_run(directory: Path, configuration: dict[str, Any], mode: str, resume: 
 
 
 def run_case(
-    server: RunningServer, dataset: Dataset, intent: dict[str, Any], pace: Pace, path: Path
+    server: RunningServer,
+    dataset: Dataset,
+    intent: dict[str, Any],
+    pace: Pace,
+    path: Path,
+    grade: Grade = grading.grade,
 ) -> dict[str, Any]:
     """Run one intent with a new user, and save it. Earlier attempts stay in the file."""
     case = json.loads(path.read_text()) if path.exists() else {"intent": intent, "attempts": []}
@@ -179,7 +190,12 @@ def run_case(
 
 
 def run_cases(
-    server: RunningServer, dataset: Dataset, directory: Path, ids: set[int], pace: Pace
+    server: RunningServer,
+    dataset: Dataset,
+    directory: Path,
+    ids: set[int],
+    pace: Pace,
+    grade: Grade = grading.grade,
 ) -> str | None:
     """Run what is not finished yet. Return why it stopped early, or None."""
     unfinished_in_a_row = 0
@@ -190,7 +206,7 @@ def run_cases(
             continue
         for number in range(1, ATTEMPTS_IN_A_RUN + 1):
             try:
-                case = run_case(server, dataset, intent, pace, path)
+                case = run_case(server, dataset, intent, pace, path, grade)
             except OutOfQuotaError as error:
                 return str(error)
             _print_case(case)
@@ -228,7 +244,7 @@ def _print_case(case: dict[str, Any]) -> None:
             print(f"     {check['name']}: {check['detail']}", flush=True)
 
 
-def regrade(directory: Path, dataset: Dataset) -> None:
+def regrade(directory: Path, dataset: Dataset, grade: Grade = grading.grade) -> None:
     for id, case in read_cases(directory).items():
         for attempt in case["attempts"]:
             if attempt["evidence"]["turns"]:
@@ -243,7 +259,13 @@ def main(argv: Sequence[str] | None = None, results: Path = RESULTS) -> int:
     parser.add_argument("--name", help="the name of a new run. The default is the current time")
     parser.add_argument("--resume", metavar="NAME", help="continue a run")
     parser.add_argument("--regrade", metavar="NAME", help="judge a run again, without a model")
-    parser.add_argument("--ids", default="1-40", help='which intents, such as "1,5-8"')
+    parser.add_argument("--ids", help='which intents, such as "1,5-8". The default is all')
+    parser.add_argument(
+        "--suite",
+        choices=SUITES,
+        default="official",
+        help="supplemental: our own requests about delivery time, spice level and quantity",
+    )
     parser.add_argument(
         "--rpm", type=int, default=10, help="model calls per minute, 0 for no limit"
     )
@@ -254,16 +276,22 @@ def main(argv: Sequence[str] | None = None, results: Path = RESULTS) -> int:
     quiet_logs()
     mode = "mock" if options.mock else "real"
     name = options.regrade or options.resume or options.name
+    if options.suite != "official":
+        results = results / options.suite  # Never beside the official results.
+    grade, reports = SUITES[options.suite]
     directory = results / mode / (name or datetime.now(UTC).strftime("%Y-%m-%dT%H%M%SZ"))
     try:
         dataset = load_dataset()
-        ids = parse_ids(options.ids)
-        if unknown := ids - {intent["id"] for intent in dataset.intents}:
+        if options.suite == "supplemental":
+            dataset = replace(dataset, intents=supplemental.load_intents())
+        known = {intent["id"] for intent in dataset.intents}
+        ids = parse_ids(options.ids) if options.ids else known
+        if unknown := ids - known:
             raise UsageError(f"There are no intents {sorted(unknown)}")
         if options.regrade:
             if not (directory / "manifest.json").exists():
                 raise UsageError(f"There is no run at {directory}")
-            regrade(directory, dataset)
+            regrade(directory, dataset, grade)
             stopped = None
         else:
             stopped = _run(options, directory, dataset, ids, mode)
@@ -271,7 +299,7 @@ def main(argv: Sequence[str] | None = None, results: Path = RESULTS) -> int:
         print(error, file=sys.stderr)
         return 2
     cases = read_cases(directory)
-    write_reports(directory, cases, dataset)
+    reports.write_reports(directory, cases, dataset)
     finished = sum(case["status"] in FINISHED for case in cases.values())
     passed = sum(case["status"] == "passed" for case in cases.values())
     print(f"\n{passed} passed of {finished} finished. Report: {directory / 'summary.md'}")
@@ -290,6 +318,8 @@ def _run(
     elif "mock" in settings.llm_providers:
         raise UsageError("LLM_PROVIDERS in .env has mock. Choose a real provider, or use --mock")
     configuration = describe_configuration(settings, options.mock)
+    if options.suite == "supplemental":
+        configuration["supplemental_sha256"] = _hash([supplemental.INTENTS])
     open_run(directory, configuration, mode, resume=bool(options.resume))
     print(f"{directory.name}: {configuration['model']}", flush=True)
     rules = (lambda: LlmClient([RuleModel()], 10, 0)) if options.mock else None
@@ -297,7 +327,9 @@ def _run(
         per_minute = 0 if options.mock else options.rpm
         pace = Pace(server.meter, per_minute, options.max_model_calls)
         try:
-            return run_cases(server, dataset, directory, ids, pace)
+            return run_cases(
+                server, dataset, directory, ids, pace, SUITES[options.suite][0]
+            )
         except KeyboardInterrupt:
             return "You stopped it"
 

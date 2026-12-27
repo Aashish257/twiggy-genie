@@ -70,6 +70,7 @@ class DishResult(_Row):
 
 class PageResponse(BaseModel):
     restrictions: RestrictionsResponse
+    budget: Decimal | None  # For a whole order, from the profile. It does not filter dishes.
     total: int
     limit: int
     offset: int
@@ -82,6 +83,7 @@ class RestaurantPage(PageResponse):
     def build(cls, page: Page, filters: RestaurantFilters) -> Self:
         return cls(
             restrictions=RestrictionsResponse.model_validate(page.restrictions),
+            budget=page.budget,
             total=page.total,
             limit=filters.limit,
             offset=filters.offset,
@@ -98,6 +100,7 @@ class MenuPage(PageResponse):
         return cls(
             restaurant=MenuRestaurant.model_validate(restaurant),
             restrictions=RestrictionsResponse.model_validate(page.restrictions),
+            budget=page.budget,
             total=page.total,
             limit=filters.limit,
             offset=filters.offset,

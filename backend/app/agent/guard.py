@@ -7,6 +7,7 @@ from typing import Any
 
 from app.agent.conversation import Conversation
 from app.agent.limits import read_allergens
+from app.agent.lookups import ENOUGH, KNOWN, NOTHING, Lookups
 from app.agent.tools import McpTools, ToolResult, refusal, to_json
 from app.llm.types import ToolCall
 from app.refusals import Code
@@ -27,6 +28,12 @@ class Guard:
         self._count = 0
         self._changes_done: set[str] = set()
         self._reads_done: set[str] = set()
+        self._lookups = Lookups()
+        self.must_answer = False  # The model was told to stop searching, and did not.
+
+    @property
+    def has_searched_enough(self) -> bool:
+        return self._lookups.is_enough
 
     def check(self, call: ToolCall) -> ToolResult | None:
         """Return a refusal, or None if the call may run."""
@@ -45,10 +52,20 @@ class Guard:
             )
         if self._count > MAX_TOOL_CALLS:
             return refusal(Code.TOO_MANY_CALLS, "Stop using tools, and answer the user now")
+        if not self._lookups.may_use(call.name):
+            self.must_answer = True
+            return refusal(Code.TOO_MANY_CALLS, ENOUGH)
         if _key(call) in self._changes_done | self._reads_done:
+            if call.name in FILTERED_TOOLS:
+                self._lookups.count_fruitless()
             return refusal(
                 Code.REPEATED_CALL, "You already did exactly this. Use the earlier result"
             )
+        if call.name in FILTERED_TOOLS and self._lookups.is_pointless(
+            call.name, self.complete_arguments(call)
+        ):
+            self._lookups.count_fruitless()
+            return refusal(Code.REPEATED_CALL, KNOWN)
         if (
             call.name == "add_to_cart"
             and call.arguments.get("action", "add") == "add"
@@ -103,13 +120,18 @@ class Guard:
             self._reads_done.add(_key(call))
         if call.name in FILTERED_TOOLS:
             self._remember_restrictions(arguments, result.data)
+            self._conversation.budget = result.data.get("budget")
         if call.name == "get_menu":
             self._conversation.seen_dishes |= {dish["id"] for dish in result.data["dishes"]}
+        if call.name in FILTERED_TOOLS and self._lookups.record(
+            call.name, arguments, result.data
+        ):
+            return _with_note(result, note=NOTHING)
         limit = self._conversation.max_total
         if call.name in ("add_to_cart", "view_cart") and limit is not None:
             if Decimal(result.data["total"]) > limit:
                 note = f"Above the user's limit of {limit} rupees. Tell them. It cannot be ordered"
-                return replace(result, text=to_json({"warning": note, **json.loads(result.text)}))
+                return _with_note(result, warning=note)
         return result
 
     def _remember_restrictions(self, arguments: dict[str, Any], data: dict[str, Any]) -> None:
@@ -121,6 +143,10 @@ class Guard:
         conversation.diet = arguments.get("diet") or conversation.diet
         if before != (conversation.allergens, conversation.diet):
             conversation.seen_dishes.clear()  # They were shown under weaker restrictions.
+
+
+def _with_note(result: ToolResult, **note: str) -> ToolResult:
+    return replace(result, text=to_json({**note, **json.loads(result.text)}))
 
 
 def _offers_food(call: ToolCall) -> bool:

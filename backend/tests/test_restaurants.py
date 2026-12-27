@@ -30,6 +30,7 @@ def test_search_result(diner: Diner) -> None:
 
     assert body == {
         "restrictions": {"diets": ["nonveg"], "allergens": []},
+        "budget": None,
         "total": 1,
         "limit": 25,
         "offset": 0,

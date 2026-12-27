@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.agent.approval import Pending
+from app.agent.language import asks_for_language, detect_language
 from app.agent.limits import read_limits
 from app.llm.types import Message, Role
 from app.refusals import Code, RefusedError
@@ -38,6 +39,12 @@ class Conversation:
     # Spending limits that the user stated here, in rupees.
     max_total: Decimal | None = None
     max_price: Decimal | None = None
+    # The budget for one order in the profile, as the last search returned it. The services
+    # enforce it. This is only for the model.
+    budget: str | None = None
+    # What the user writes in. None if that is unclear, so that the model decides.
+    language: str | None = None
+    has_chosen_language: bool = False  # Such as "answer in Hindi", which the model follows.
     # The dishes that a menu showed under these restrictions.
     seen_dishes: set[str] = field(default_factory=set)
     # What the user's next message can approve.
@@ -55,6 +62,15 @@ class Conversation:
             )
         self._forget_old_results()
         self.messages.append(Message(Role.USER, text))
+
+    def remember_language(self, text: str) -> None:
+        """Follow the user to another language. A short "2 naan" says nothing about it."""
+        self.has_chosen_language |= asks_for_language(text)
+        language = detect_language(text)
+        if self.has_chosen_language:
+            self.language = None
+        elif language is not None or len(text.split()) > 3:
+            self.language = language
 
     def remember_limits(self, text: str) -> None:
         """Apply the limits and allergies in a message from the user."""
@@ -80,8 +96,17 @@ class Conversation:
         if self.diet:
             limits.append(f"- Diet: {self.diet}.")
         text = ""
+        if self.language is not None:
+            text += f"The user writes in {self.language}. Answer in the same language.\n"
+        if self.budget is not None:
+            text += (
+                f"The user's profile has a budget of {self.budget} rupees for a whole order, and"
+                " code enforces it. Compare it with the quantity times the price before you"
+                " suggest or add anything. If the user wants more than it allows, say so at once."
+                " Only they can change it, in their profile.\n"
+            )
         if limits:
-            text = "The user set these limits in this conversation, and code enforces them:\n"
+            text += "The user set these limits in this conversation, and code enforces them:\n"
             text += "\n".join(limits) + "\n"
         if self.unknown_allergies:
             text += (

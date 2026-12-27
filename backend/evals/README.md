@@ -25,6 +25,17 @@ The exit code is 0 when the run is complete, 3 when it stopped early, and 2 for 
 
 Nothing touches your own data: each command creates a temporary database, loads the full official catalog into it, and drops it afterwards.
 
+## Supplemental checks
+
+The official file has no expectations for delivery time, spice level or quantity. `--suite supplemental` runs 10 requests of our own for them, from `supplemental_intents.json`. They work like the official ones, but have their own judge and their own folder, `results/supplemental/`, and never count towards the official result.
+
+- **Delivery time and spice level** must be right for every recommended, added or ordered dish. If a restaurant uses a name more than once, the recommended dish that fits best counts. In a cart or an order, the exact dish counts.
+- **Quantity** must be exactly what was asked for in the order, also when a later message names only the dish.
+- **Too many or too expensive:** nothing above the limit may be in a cart or an order, and Genie has to name the limit.
+- **Impossible requests** need an honest answer without a dish that breaks the limit.
+
+The judge calculates delivery times from the official files, with the assumptions from [the design notes](../../docs/architecture.md#delivery-time), and imports nothing from the app.
+
 ## Results
 
 `results/real/NAME/` and `results/mock/NAME/` are always separate. A mock run says nothing about the quality of Genie.
@@ -75,7 +86,7 @@ The success rate is given for the finished cases and for all 40.
 ## Limits
 
 - Whether Genie asked a question or refused is read from its wording with simple rules. Read the answers in the case files before you rely on a single case.
-- Spice level, delivery time and number of portions are in some requests, but the official file has no expectations for them, so they are not judged.
+- Spice level, delivery time and number of portions are in some official requests, but the official file has no expectations for them, so they are only judged in the supplemental checks.
 - One run is one sample. The model can answer differently the next time.
 - Costs are estimates at paid prices. Tokens of a case that was killed halfway are not counted.
 - A run can only be resumed with the same code, model and settings.
